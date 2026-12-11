@@ -1,0 +1,29 @@
+# Виртуальные окружения
+venv/
+.venv/
+env/
+ENV/
+
+# Кэш Python и сборки
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Секреты и локальные переменные окружения
+.env
+.env.*
+!.env.example
+
+# Логи и локальные БД (если появятся)
+*.log
+*.sqlite3
+*.db
+
+# Файлы редакторов и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
