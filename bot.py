@@ -12,7 +12,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 # Можно задать через переменные окружения или вписать напрямую
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9004934182:AAG3hzDACg2-U5VgG7KUnT5ozzcTkaoG_6s")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHAT_ID = int(os.getenv("CHAT_ID", "-1003516894963"))
 THREAD_ID = int(os.getenv("THREAD_ID", "5"))
 TZ = ZoneInfo("Asia/Almaty")
