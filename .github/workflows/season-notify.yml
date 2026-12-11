@@ -1,8 +1,7 @@
-name: Paradoxes-ping
+name: Season Notifications
 
 on:
   schedule:
-    # 14:55 UTC = 19:55 Asia/Almaty (UTC+5)
     - cron: "55 14 * * *"
   workflow_dispatch:
 
@@ -11,16 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install aiogram
-
-      - name: Run notification check
-        env:
+      - run: pip install aiogram apscheduler
+      - env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: python run_once.py
-        
+          RUN_MODE: "once"
+        run: python bot.py
