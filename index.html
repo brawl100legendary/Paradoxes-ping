@@ -67,4 +67,561 @@
     .board {
       width: 100%;
       max-width: 390px;
-      height:
+      height: 390px;
+      max-height: 86vw;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+      border: 2px solid rgba(255,255,255,0.1);
+    }
+    .sq {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      cursor: pointer;
+    }
+    .light { background: var(--sq-light); }
+    .dark { background: var(--sq-dark); }
+    .selected { box-shadow: inset 0 0 0 999px var(--sq-sel); }
+    .last-move { box-shadow: inset 0 0 0 999px var(--sq-last); }
+    .in-check { box-shadow: inset 0 0 0 999px var(--sq-check); }
+    .sq canvas {
+      width: 82%;
+      height: 82%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      pointer-events: none;
+    }
+    .dot::after {
+      content: "";
+      width: 28%;
+      height: 28%;
+      border-radius: 50%;
+      background: rgba(20, 20, 24, 0.38);
+      position: absolute;
+      z-index: 2;
+    }
+    .capture-ring::after {
+      content: "";
+      width: 82%;
+      height: 82%;
+      border-radius: 50%;
+      border: 4px solid rgba(220, 38, 38, 0.75);
+      position: absolute;
+      z-index: 2;
+    }
+    .controls {
+      width: 100%;
+      max-width: 390px;
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--btn);
+      color: var(--btn-text);
+      cursor: pointer;
+    }
+    button.sec {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img class="avatar" src="avatar.jpg" alt="AidenAbso1ut" onerror="this.style.display='none'" />
+    <div class="info">
+      <div class="name">AidenAbso1ut <span class="tag">стиль Фишера</span></div>
+      <div class="quote" id="quote">«Я не верю в психологию. Я верю в хорошие ходы.»</div>
+    </div>
+  </div>
+
+  <div class="status" id="status">Твой ход (Белые)</div>
+  <div class="board" id="board"></div>
+
+  <div class="controls">
+    <button onclick="startNewGame('w')">Белыми</button>
+    <button class="sec" onclick="startNewGame('b')">Чёрными</button>
+    <button class="sec" onclick="undoTurn()">Назад</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    // --- ПИКСЕЛЬНЫЕ СПРАЙТЫ 16x16 (0: прозрачно, 1: контур, 2: основной цвет, 3: блик/тень) ---
+    const SPRITES = {
+      p: [
+        "................",
+        "......1111......",
+        ".....123221.....",
+        ".....122221.....",
+        "......1221......",
+        ".......11.......",
+        ".....112211.....",
+        "....12322221....",
+        ".....112211.....",
+        "......1221......",
+        ".....122221.....",
+        "....12232231....",
+        "...1222222221...",
+        "..111111111111..",
+        "..122222222221..",
+        "..111111111111.."
+      ],
+      r: [
+        "................",
+        "..11..1111..11..",
+        "..121.1221.121..",
+        "..121112211121..",
+        "..122222222221..",
+        "...1111111111...",
+        "....12322221....",
+        "....12222221....",
+        "....12232221....",
+        "....12222221....",
+        "....12222221....",
+        "...1223222231...",
+        "..122222222221..",
+        "..111111111111..",
+        "..122222222221..",
+        "..111111111111.."
+      ],
+      n: [
+        "................",
+        "......11111.....",
+        ".....1232221....",
+        "....123222221...",
+        "...12221122221..",
+        "..1221..122221..",
+        "..111...122221..",
+        "........122221..",
+        ".......1222221..",
+        "......12232221..",
+        ".....122222221..",
+        "....1222222221..",
+        "....1223222231..",
+        "..111111111111..",
+        "..122222222221..",
+        "..111111111111.."
+      ],
+      b: [
+        "................",
+        ".......11.......",
+        "......1231......",
+        ".....123221.....",
+        "....12222221....",
+        "....12211221....",
+        "....12222221....",
+        ".....1222221....",
+        "......12221.....",
+        ".....1223221....",
+        "....12222221....",
+        "...1223222231...",
+        "..122222222221..",
+        "..111111111111..",
+        "..122222222221..",
+        "..111111111111.."
+      ],
+      q: [
+        "................",
+        "..11...11...11..",
+        "..121..131..121..",
+        "...121.121.121..",
+        "...12211221121..",
+        "....1222222221..",
+        "....1232222231..",
+        ".....122222221..",
+        ".....122322221..",
+        "......1222221...",
+        ".....12222221...",
+        "....1223222231..",
+        "...122222222221.",
+        "..1111111111111.",
+        "..1222222222221.",
+        "..1111111111111."
+      ],
+      k: [
+        "................",
+        ".......11.......",
+        ".......11.......",
+        ".....111111.....",
+        ".....111111.....",
+        ".......11.......",
+        "....11122111....",
+        "...1232222231...",
+        "...1222112221...",
+        "....122222221...",
+        ".....1222221....",
+        "....122322231...",
+        "...12222222221..",
+        "..111111111111..",
+        "..122222222221..",
+        "..111111111111.."
+      ]
+    };
+
+    const PALETTES = {
+      w: { outline: "#271b12", main: "#fffdf7", shade: "#d8cbb8" },
+      b: { outline: "#09090d", main: "#3b3b49", shade: "#646478" }
+    };
+
+    const spriteCache = {};
+    function getPieceCanvas(color, type) {
+      const key = color + type;
+      if (spriteCache[key]) return spriteCache[key];
+      const c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext("2d");
+      const pal = PALETTES[color];
+      const grid = SPRITES[type];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const ch = grid[y][x];
+          if (ch === ".") continue;
+          ctx.fillStyle = ch === "1" ? pal.outline : (ch === "3" ? pal.shade : pal.main);
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      spriteCache[key] = c;
+      return c;
+    }
+
+    // --- ЛЁГКИЙ ШАХМАТНЫЙ ДВИЖОК ---
+    const FILES = "abcdefgh";
+    function toIdx(sq) {
+      const f = FILES.indexOf(sq[0]);
+      const r = 8 - parseInt(sq[1], 10);
+      return r * 8 + f;
+    }
+    function toSq(idx) {
+      return FILES[idx % 8] + (8 - Math.floor(idx / 8));
+    }
+    function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+    function createInitialState() {
+      const back = ["r", "n", "b", "q", "k", "b", "n", "r"];
+      const board = Array(64).fill(null);
+      for (let c = 0; c < 8; c++) {
+        board[c] = { color: "b", type: back[c] };
+        board[8 + c] = { color: "b", type: "p" };
+        board[48 + c] = { color: "w", type: "p" };
+        board[56 + c] = { color: "w", type: back[c] };
+      }
+      return {
+        board,
+        turn: "w",
+        castling: { wK: true, wQ: true, bK: true, bQ: true },
+        ep: null,
+        sanHistory: [],
+        snapshots: []
+      };
+    }
+
+    function cloneState(st) {
+      return {
+        board: st.board.map(p => (p ? { ...p } : null)),
+        turn: st.turn,
+        castling: { ...st.castling },
+        ep: st.ep,
+        sanHistory: [...st.sanHistory],
+        snapshots: st.snapshots
+      };
+    }
+
+    function isSquareAttacked(board, targetIdx, byColor) {
+      const tr = Math.floor(targetIdx / 8), tc = targetIdx % 8;
+
+      // Пешки
+      const pDir = byColor === "w" ? 1 : -1;
+      for (const dc of [-1, 1]) {
+        const rr = tr + pDir, cc = tc + dc;
+        if (inBounds(rr, cc)) {
+          const p = board[rr * 8 + cc];
+          if (p && p.color === byColor && p.type === "p") return true;
+        }
+      }
+
+      // Кони
+      const knightD = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+      for (const [dr, dc] of knightD) {
+        const rr = tr + dr, cc = tc + dc;
+        if (inBounds(rr, cc)) {
+          const p = board[rr * 8 + cc];
+          if (p && p.color === byColor && p.type === "n") return true;
+        }
+      }
+
+      // Король
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const rr = tr + dr, cc = tc + dc;
+          if (inBounds(rr, cc)) {
+            const p = board[rr * 8 + cc];
+            if (p && p.color === byColor && p.type === "k") return true;
+          }
+        }
+      }
+
+      // Ладьи / Ферзь (прямые)
+      const ortho = [[-1,0],[1,0],[0,-1],[0,1]];
+      for (const [dr, dc] of ortho) {
+        let rr = tr + dr, cc = tc + dc;
+        while (inBounds(rr, cc)) {
+          const p = board[rr * 8 + cc];
+          if (p) {
+            if (p.color === byColor && (p.type === "r" || p.type === "q")) return true;
+            break;
+          }
+          rr += dr; cc += dc;
+        }
+      }
+
+      // Слоны / Ферзь (диагонали)
+      const diag = [[-1,-1],[-1,1],[1,-1],[1,1]];
+      for (const [dr, dc] of diag) {
+        let rr = tr + dr, cc = tc + dc;
+        while (inBounds(rr, cc)) {
+          const p = board[rr * 8 + cc];
+          if (p) {
+            if (p.color === byColor && (p.type === "b" || p.type === "q")) return true;
+            break;
+          }
+          rr += dr; cc += dc;
+        }
+      }
+
+      return false;
+    }
+
+    function findKing(board, color) {
+      return board.findIndex(p => p && p.color === color && p.type === "k");
+    }
+
+    function isInCheck(board, color) {
+      const kIdx = findKing(board, color);
+      if (kIdx === -1) return false;
+      return isSquareAttacked(board, kIdx, color === "w" ? "b" : "w");
+    }
+
+    function applyRawMove(st, m) {
+      const next = cloneState(st);
+      const piece = next.board[m.from];
+      next.board[m.from] = null;
+      next.ep = null;
+
+      if (m.epCapture) {
+        next.board[m.epCapture] = null;
+      }
+
+      const placed = m.promotion ? { color: piece.color, type: m.promotion } : piece;
+      next.board[m.to] = placed;
+
+      if (m.castle === "K") {
+        const row = piece.color === "w" ? 7 : 0;
+        next.board[row * 8 + 5] = next.board[row * 8 + 7];
+        next.board[row * 8 + 7] = null;
+      } else if (m.castle === "Q") {
+        const row = piece.color === "w" ? 7 : 0;
+        next.board[row * 8 + 3] = next.board[row * 8 + 0];
+        next.board[row * 8 + 0] = null;
+      }
+
+      if (piece.type === "p" && Math.abs(Math.floor(m.to / 8) - Math.floor(m.from / 8)) === 2) {
+        next.ep = (m.from + m.to) / 2;
+      }
+
+      if (piece.type === "k") {
+        if (piece.color === "w") { next.castling.wK = false; next.castling.wQ = false; }
+        else { next.castling.bK = false; next.castling.bQ = false; }
+      }
+      if (m.from === 56 || m.to === 56) next.castling.wQ = false;
+      if (m.from === 63 || m.to === 63) next.castling.wK = false;
+      if (m.from === 0 || m.to === 0) next.castling.bQ = false;
+      if (m.from === 7 || m.to === 7) next.castling.bK = false;
+
+      // Простая запись хода для дебютной книги
+      let san = "";
+      if (m.castle === "K") san = "O-O";
+      else if (m.castle === "Q") san = "O-O-O";
+      else {
+        if (piece.type !== "p") san += piece.type.toUpperCase();
+        if (m.captured || m.epCapture) {
+          if (piece.type === "p") san += FILES[m.from % 8];
+          san += "x";
+        }
+        san += toSq(m.to);
+        if (m.promotion) san += "=" + m.promotion.toUpperCase();
+      }
+      next.sanHistory.push(san);
+      next.turn = st.turn === "w" ? "b" : "w";
+      return next;
+    }
+
+    function generateLegalMoves(st) {
+      const moves = [];
+      const color = st.turn;
+      const opp = color === "w" ? "b" : "w";
+
+      for (let from = 0; from < 64; from++) {
+        const p = st.board[from];
+        if (!p || p.color !== color) continue;
+        const r = Math.floor(from / 8), c = from % 8;
+
+        const addIfLegal = (to, opts = {}) => {
+          const captured = st.board[to] ? { ...st.board[to] } : null;
+          const m = { from, to, captured, ...opts };
+          const sim = applyRawMove(st, m);
+          if (!isInCheck(sim.board, color)) moves.push(m);
+        };
+
+        if (p.type === "p") {
+          const dir = color === "w" ? -1 : 1;
+          const startRow = color === "w" ? 6 : 1;
+          const promoRow = color === "w" ? 0 : 7;
+
+          const f1 = (r + dir) * 8 + c;
+          if (inBounds(r + dir, c) && !st.board[f1]) {
+            if (r + dir === promoRow) addIfLegal(f1, { promotion: "q" });
+            else {
+              addIfLegal(f1);
+              const f2 = (r + dir * 2) * 8 + c;
+              if (r === startRow && !st.board[f2]) addIfLegal(f2);
+            }
+          }
+          for (const dc of [-1, 1]) {
+            const rr = r + dir, cc = c + dc;
+            if (!inBounds(rr, cc)) continue;
+            const tIdx = rr * 8 + cc;
+            const target = st.board[tIdx];
+            if (target && target.color === opp) {
+              if (rr === promoRow) addIfLegal(tIdx, { promotion: "q" });
+              else addIfLegal(tIdx);
+            } else if (st.ep === tIdx) {
+              const capIdx = r * 8 + cc;
+              addIfLegal(tIdx, { epCapture: capIdx, captured: st.board[capIdx] });
+            }
+          }
+        } else if (p.type === "n") {
+          for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+            const rr = r + dr, cc = c + dc;
+            if (inBounds(rr, cc)) {
+              const t = st.board[rr * 8 + cc];
+              if (!t || t.color !== color) addIfLegal(rr * 8 + cc);
+            }
+          }
+        } else if (p.type === "b" || p.type === "r" || p.type === "q") {
+          const dirs = [];
+          if (p.type === "b" || p.type === "q") dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+          if (p.type === "r" || p.type === "q") dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+          for (const [dr, dc] of dirs) {
+            let rr = r + dr, cc = c + dc;
+            while (inBounds(rr, cc)) {
+              const tIdx = rr * 8 + cc;
+              const t = st.board[tIdx];
+              if (!t) addIfLegal(tIdx);
+              else {
+                if (t.color !== color) addIfLegal(tIdx);
+                break;
+              }
+              rr += dr; cc += dc;
+            }
+          }
+        } else if (p.type === "k") {
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (!dr && !dc) continue;
+              const rr = r + dr, cc = c + dc;
+              if (inBounds(rr, cc)) {
+                const t = st.board[rr * 8 + cc];
+                if (!t || t.color !== color) addIfLegal(rr * 8 + cc);
+              }
+            }
+          }
+          // Рокировка
+          if (!isInCheck(st.board, color)) {
+            const row = color === "w" ? 7 : 0;
+            const canK = color === "w" ? st.castling.wK : st.castling.bK;
+            const canQ = color === "w" ? st.castling.wQ : st.castling.bQ;
+            if (canK && !st.board[row * 8 + 5] && !st.board[row * 8 + 6]) {
+              if (!isSquareAttacked(st.board, row * 8 + 5, opp) && !isSquareAttacked(st.board, row * 8 + 6, opp)) {
+                addIfLegal(row * 8 + 6, { castle: "K" });
+              }
+            }
+            if (canQ && !st.board[row * 8 + 1] && !st.board[row * 8 + 2] && !st.board[row * 8 + 3]) {
+              if (!isSquareAttacked(st.board, row * 8 + 2, opp) && !isSquareAttacked(st.board, row * 8 + 3, opp)) {
+                addIfLegal(row * 8 + 2, { castle: "Q" });
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    // --- СТИЛЬ БОББИ ФИШЕРА ---
+    const FISCHER_BOOK = {
+      "": ["e4"],
+      "e4": ["c5"],
+      "e4 c5": ["Nf3"],
+      "e4 c5 Nf3": ["d6"],
+      "e4 c5 Nf3 d6": ["d4"],
+      "e4 c5 Nf3 d6 d4": ["cxd4"],
+      "e4 c5 Nf3 d6 d4 cxd4": ["Nxd4"],
+      "e4 c5 Nf3 d6 d4 cxd4 Nxd4": ["Nf6"],
+      "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6": ["Nc3"],
+      "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3": ["a6"],
+      "d4": ["Nf6"],
+      "d4 Nf6": ["c4"],
+      "d4 Nf6 c4": ["g6"],
+      "e4 e5": ["Nf3"],
+      "e4 e5 Nf3 Nc6": ["Bb5"],
+      "e4 e5 Nf3 Nc6 Bb5": ["a6"],
+      "e4 e5 Nf3 Nc6 Bb5 a6": ["Ba4"]
+    };
+
+    const QUOTES = {
+      start: "«Я не верю в психологию. Я верю в хорошие ходы.»",
+      capture: ["«Забираю. Всё просто.»", "«Лишний материал — моя любимая тактика.»", "«Ты сам это отдал.»"],
+      check: ["«Шах. Считай варианты точнее.»", "«Королю здесь неспокойно.»"],
+      win: "«Мат. Партия окончена.»",
+      lose: "«Неплохо... Но в реванше я не ошибусь.»",
+      draw: "«Ничья. Скучно, давай ещё раз.»"
+    };
+
+    const PIECE_VAL = { p: 100, n: 315, b: 345, r: 500, q: 900, k: 20000 };
+    const CENTER_IDX = new Set([27, 28, 35, 36]);
+
+    function evaluate(st, legalMoves) {
+      if (legalMoves.length === 0) {
+        if (isInCheck(st.board, st.turn)) return st.turn === "w" ? -99999 : 99999;
+        return 0;
+      }
+      let score = 0;
+      let wb = 0, bb = 0;
+      for (let i = 0; i < 64; i++) {
+        const p = st.board[i];
+        if (!p) continue;
+        let v = PIECE_VAL[p.type];
+        if (CENTER_IDX.has(i)) v += (p.type === "p" ? 28 : 22);
+        if (p.type === "b") p.color === "w" ? wb++ : bb++;
+        const r = Math.floor(i / 8);
+        const adv = p.color === "w" ? (6 - r) : (r - 1);
+        if (p.type !== "k" && adv > 0) v += adv * (p.type === "p" ? 4 : 3);
+      
