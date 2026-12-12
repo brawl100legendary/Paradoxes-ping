@@ -4,9 +4,92 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Шахматы vs AidenAbso1ut</title>
+
+  <!-- 1. ОТЛАДКА: самый первый скрипт, чтобы поймать любые ошибки ниже (в т.ч. синтаксические) -->
+  <script>
+  (function () {
+    var queue = [];
+    var box = null;
+    var head = null;
+
+    function ensureBox() {
+      if (box) return box;
+      if (!document.body) return null;
+      box = document.createElement("div");
+      box.id = "dbg";
+      head = document.createElement("div");
+      head.className = "dbg-head";
+      head.textContent = "Ошибка в скрипте (нажми, чтобы скрыть)";
+      box.appendChild(head);
+      box.onclick = function () { box.style.display = "none"; };
+      document.body.appendChild(box);
+      return box;
+    }
+
+    function flush() {
+      var b = ensureBox();
+      if (!b) return;
+      while (queue.length) {
+        var d = document.createElement("div");
+        d.className = "dbg-line";
+        d.textContent = queue.shift();
+        b.appendChild(d);
+      }
+      b.style.display = "block";
+    }
+
+    window.__dbg = function (text) {
+      if (queue.length < 30) queue.push(String(text));
+      flush();
+    };
+
+    window.onerror = function (msg, src, line, col, err) {
+      var file = src ? String(src).split("/").pop() : "inline";
+      var t = "⚠ " + msg + "\n   " + file + ", строка " + (line || "?") + ", символ " + (col || "?");
+      if (err && err.stack) t += "\n" + String(err.stack).split("\n").slice(0, 4).join("\n");
+      window.__dbg(t);
+      return false;
+    };
+
+    window.addEventListener("unhandledrejection", function (e) {
+      var r = e && e.reason;
+      var t = "⚠ Promise: " + (r && (r.stack || r.message) ? (r.stack || r.message) : String(r));
+      window.__dbg(t);
+    });
+
+    // Не загрузился внешний скрипт (например telegram-web-app.js)
+    window.addEventListener("error", function (e) {
+      var t = e && e.target;
+      if (t && t !== window && t.tagName === "SCRIPT") {
+        window.__dbg("⚠ Не загрузился скрипт: " + (t.src || "?"));
+      }
+    }, true);
+
+    document.addEventListener("DOMContentLoaded", flush);
+
+    // Сторожок: если основной скрипт не дошёл до конца или доска пустая
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        if (!window.__booted) {
+          window.__dbg("⚠ Основной скрипт не завершил запуск (__booted не выставлен)");
+        } else {
+          var b = document.getElementById("board");
+          if (b && b.children.length === 0) window.__dbg("⚠ Доска пуста после запуска");
+        }
+      }, 1200);
+    });
+  })();
+  </script>
+
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
   <style>
     :root {
+      --bg: #141418;
+      --text: #f4f4f5;
+      --card: #222229;
+      --btn: #3b82f6;
+      --btn-text: #ffffff;
       --bg: var(--tg-theme-bg-color, #141418);
       --text: var(--tg-theme-text-color, #f4f4f5);
       --card: var(--tg-theme-secondary-bg-color, #222229);
@@ -18,281 +101,447 @@
       --sq-last: rgba(59, 130, 246, 0.42);
       --sq-check: rgba(239, 68, 68, 0.65);
     }
-    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    * {
+      box-sizing: border-box;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
       padding: 12px;
+      background: #141418;
       background: var(--bg);
+      color: #f4f4f5;
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
       min-height: 100vh;
     }
-    .header {
+
+    /* Обёртка: ширину уточняет JS, но без JS тоже работает */
+    .app {
       width: 100%;
       max-width: 390px;
+      margin: 0 auto;
+    }
+
+    .header {
+      background: #222229;
       background: var(--card);
       border-radius: 14px;
       padding: 10px 12px;
       margin-bottom: 10px;
+      display: -webkit-box;
+      display: -webkit-flex;
       display: flex;
+      -webkit-align-items: center;
       align-items: center;
-      gap: 10px;
       border: 1px solid rgba(255,255,255,0.06);
     }
-    .avatar {
+    .avatar-wrap {
+      position: relative;
       width: 46px;
       height: 46px;
       border-radius: 12px;
-      object-fit: cover;
+      overflow: hidden;
+      -webkit-flex-shrink: 0;
       flex-shrink: 0;
-      border: 2px solid rgba(255,255,255,0.16);
+      margin-right: 10px;
       background: #2e2e38;
+      border: 2px solid rgba(255,255,255,0.16);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 20px;
+      opacity: 1;
     }
-    .info { flex: 1; min-width: 0; }
-    .name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; }
-    .tag { font-weight: 500; opacity: 0.72; font-size: 11px; background: rgba(255,255,255,0.08); padding: 2px 6px; border-radius: 6px; }
-    .quote { font-size: 12px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-    .status {
+    .avatar {
+      position: absolute;
+      top: 0; left: 0;
       width: 100%;
-      max-width: 390px;
+      height: 100%;
+      object-fit: cover;
+    }
+    .info { -webkit-flex: 1; flex: 1; min-width: 0; }
+    .name { font-weight: 700; font-size: 15px; }
+    .tag {
+      display: inline-block;
+      margin-left: 6px;
+      font-weight: 500;
+      opacity: 0.72;
+      font-size: 11px;
+      background: rgba(255,255,255,0.08);
+      padding: 2px 6px;
+      border-radius: 6px;
+      vertical-align: 1px;
+    }
+    .quote {
+      font-size: 12px;
+      opacity: 0.85;
+      margin-top: 3px;
+      line-height: 1.3;
+      min-height: 15px;
+    }
+    .status {
       text-align: center;
       font-size: 14px;
       font-weight: 600;
       margin-bottom: 8px;
       min-height: 20px;
     }
-    .board {
+
+    /* Квадратная доска: padding-top:100% даёт высоту = ширине в любом WebView */
+    .board-wrap {
+      position: relative;
       width: 100%;
-      max-width: 390px;
-      height: 390px;
-      max-height: 86vw;
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      grid-template-rows: repeat(8, 1fr);
       border-radius: 12px;
       overflow: hidden;
-      box-shadow: 0 12px 28px rgba(0,0,0,0.45);
-      border: 2px solid rgba(255,255,255,0.1);
+      background: #96724b;
+      box-shadow: 0 0 0 2px rgba(255,255,255,0.1), 0 12px 28px rgba(0,0,0,0.45);
+    }
+    .board-wrap::before {
+      content: "";
+      display: block;
+      padding-top: 100%;
+    }
+    .board {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
     }
     .sq {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
+      position: absolute;
+      width: 12.5%;
+      height: 12.5%;
       cursor: pointer;
     }
-    .light { background: var(--sq-light); }
-    .dark { background: var(--sq-dark); }
-    .selected { box-shadow: inset 0 0 0 999px var(--sq-sel); }
-    .last-move { box-shadow: inset 0 0 0 999px var(--sq-last); }
-    .in-check { box-shadow: inset 0 0 0 999px var(--sq-check); }
-    .sq canvas {
-      width: 82%;
-      height: 82%;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
-      pointer-events: none;
-    }
-    .dot::after {
+    .light { background: #e6d5b8; background: var(--sq-light); }
+    .dark { background: #96724b; background: var(--sq-dark); }
+
+    /* Подсветки (слой под фигурой) */
+    .sq.last::before, .sq.chk::before, .sq.sel::before {
       content: "";
-      width: 28%;
-      height: 28%;
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 0;
+    }
+    .sq.last::before { background: rgba(59, 130, 246, 0.42); }
+    .sq.chk::before { background: rgba(239, 68, 68, 0.65); }
+    .sq.sel::before { background: rgba(250, 204, 21, 0.72); }
+
+    /* Пиксельные фигуры: canvas 16x16, масштаб без сглаживания */
+    .sq canvas {
+      position: absolute;
+      top: 0; right: 0; bottom: 0; left: 0;
+      margin: auto;
+      width: 84%;
+      height: 84%;
+      z-index: 1;
+      pointer-events: none;
+      image-rendering: -webkit-optimize-contrast;
+      image-rendering: -moz-crisp-edges;
+      image-rendering: crisp-edges;
+      image-rendering: pixelated;
+    }
+
+    .sq.dot::after {
+      content: "";
+      position: absolute;
+      top: 36%; left: 36%;
+      width: 28%; height: 28%;
       border-radius: 50%;
       background: rgba(20, 20, 24, 0.38);
-      position: absolute;
       z-index: 2;
+      pointer-events: none;
     }
-    .capture-ring::after {
+    .sq.cap::after {
       content: "";
-      width: 82%;
-      height: 82%;
+      position: absolute;
+      top: 6%; left: 6%;
+      width: 88%; height: 88%;
       border-radius: 50%;
       border: 4px solid rgba(220, 38, 38, 0.75);
-      position: absolute;
       z-index: 2;
+      pointer-events: none;
     }
+
+    .coord {
+      position: absolute;
+      font-size: 9px;
+      line-height: 1;
+      font-weight: 700;
+      opacity: 0.7;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .coord.f { right: 2px; bottom: 2px; }
+    .coord.rk { left: 2px; top: 2px; }
+    .light .coord { color: #96724b; }
+    .dark .coord { color: #e6d5b8; }
+
     .controls {
-      width: 100%;
-      max-width: 390px;
+      display: -webkit-flex;
       display: flex;
-      gap: 8px;
       margin-top: 12px;
     }
     button {
+      -webkit-flex: 1;
       flex: 1;
+      margin-right: 8px;
       border: none;
       border-radius: 10px;
       padding: 11px 8px;
       font-size: 13px;
       font-weight: 600;
+      background: #3b82f6;
       background: var(--btn);
+      color: #fff;
       color: var(--btn-text);
       cursor: pointer;
+      font-family: inherit;
     }
+    button:last-child { margin-right: 0; }
     button.sec {
+      background: #222229;
       background: var(--card);
+      color: #f4f4f5;
       color: var(--text);
       border: 1px solid rgba(255,255,255,0.08);
     }
+
+    /* Блок отладки: скрыт, пока нет ошибок */
+    #dbg {
+      display: none;
+      position: fixed;
+      left: 6px; right: 6px; bottom: 6px;
+      z-index: 9999;
+      max-height: 45vh;
+      overflow: auto;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #7f1d1d;
+      color: #fff;
+      font: 11px/1.35 monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    #dbg * { -webkit-user-select: text; user-select: text; }
+    .dbg-head { font-weight: 700; margin-bottom: 4px; }
+    .dbg-line { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.25); }
   </style>
 </head>
 <body>
-  <div class="header">
-    <img class="avatar" src="avatar.jpg" alt="AidenAbso1ut" onerror="this.style.display='none'" />
-    <div class="info">
-      <div class="name">AidenAbso1ut <span class="tag">стиль Фишера</span></div>
-      <div class="quote" id="quote">«Я не верю в психологию. Я верю в хорошие ходы.»</div>
+  <div class="app" id="app">
+    <div class="header">
+      <div class="avatar-wrap">A<img class="avatar" src="avatar.jpg" alt="AidenAbso1ut" onerror="this.style.display='none'" /></div>
+      <div class="info">
+        <div class="name">AidenAbso1ut <span class="tag">стиль Фишера</span></div>
+        <div class="quote" id="quote">«Я не верю в психологию. Я верю в хорошие ходы.»</div>
+      </div>
+    </div>
+
+    <div class="status" id="status">Твой ход (Белые)</div>
+
+    <div class="board-wrap" id="boardWrap">
+      <div class="board" id="board"></div>
+    </div>
+
+    <div class="controls">
+      <button id="btnW" type="button">Белыми</button>
+      <button id="btnB" type="button" class="sec">Чёрными</button>
+      <button id="btnUndo" type="button" class="sec">Назад</button>
     </div>
   </div>
 
-  <div class="status" id="status">Твой ход (Белые)</div>
-  <div class="board" id="board"></div>
-
-  <div class="controls">
-    <button onclick="startNewGame('w')">Белыми</button>
-    <button class="sec" onclick="startNewGame('b')">Чёрными</button>
-    <button class="sec" onclick="undoTurn()">Назад</button>
-  </div>
-
   <script>
-    const tg = window.Telegram?.WebApp;
-    if (tg) { tg.ready(); tg.expand(); }
+    /* Код написан в стиле ES5 (var, function, без ?. / ... / => / шаблонных строк),
+       чтобы работать в старых Android/iOS WebView внутри Telegram. */
 
-    // --- ПИКСЕЛЬНЫЕ СПРАЙТЫ 16x16 (0: прозрачно, 1: контур, 2: основной цвет, 3: блик/тень) ---
-    const SPRITES = {
+    var tg = window.Telegram && window.Telegram.WebApp;
+    try {
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+      }
+    } catch (e0) {}
+
+    function $(id) { return document.getElementById(id); }
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    // ============ ПИКСЕЛЬНЫЕ СПРАЙТЫ 16x16 ============
+    // '.' прозрачно, '1' контур, '2' основной цвет, '3' тень.
+    // Строка из <=8 символов — левая половина (зеркалится вправо, всегда 16 в ширину).
+    // Строка из 16 символов — берётся как есть (конь асимметричен).
+    var SPRITE_SRC = {
       p: [
-        "................",
-        "......1111......",
-        ".....123221.....",
-        ".....122221.....",
-        "......1221......",
-        ".......11.......",
-        ".....112211.....",
-        "....12322221....",
-        ".....112211.....",
-        "......1221......",
-        ".....122221.....",
-        "....12232231....",
-        "...1222222221...",
-        "..111111111111..",
-        "..122222222221..",
-        "..111111111111.."
+        "........",
+        "........",
+        ".....111",
+        "....1222",
+        "....1222",
+        "....1222",
+        ".....111",
+        "...12222",
+        ".....122",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
       ],
       r: [
-        "................",
-        "..11..1111..11..",
-        "..121.1221.121..",
-        "..121112211121..",
-        "..122222222221..",
-        "...1111111111...",
-        "....12322221....",
-        "....12222221....",
-        "....12232221....",
-        "....12222221....",
-        "....12222221....",
-        "...1223222231...",
-        "..122222222221..",
-        "..111111111111..",
-        "..122222222221..",
-        "..111111111111.."
+        "........",
+        ".1111.11",
+        ".1221.12",
+        ".1221.12",
+        ".1111111",
+        "..122222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1222222",
+        ".1222222",
+        ".1111111",
+        "........"
       ],
       n: [
         "................",
-        "......11111.....",
-        ".....1232221....",
-        "....123222221...",
-        "...12221122221..",
-        "..1221..122221..",
-        "..111...122221..",
-        "........122221..",
-        ".......1222221..",
-        "......12232221..",
-        ".....122222221..",
+        "......11.11.....",
+        ".....12211221...",
         "....1222222221..",
-        "....1223222231..",
-        "..111111111111..",
-        "..122222222221..",
-        "..111111111111.."
+        "...122122222221.",
+        "..12222222222221",
+        ".1222222222221..",
+        ".12222222221....",
+        "..12222222221...",
+        "...122222222221.",
+        "....122222222221",
+        "...1222222222221",
+        "..12222222222221",
+        ".122222222222221",
+        ".11111111111111.",
+        "................"
       ],
       b: [
-        "................",
-        ".......11.......",
-        "......1231......",
-        ".....123221.....",
-        "....12222221....",
-        "....12211221....",
-        "....12222221....",
-        ".....1222221....",
-        "......12221.....",
-        ".....1223221....",
-        "....12222221....",
-        "...1223222231...",
-        "..122222222221..",
-        "..111111111111..",
-        "..122222222221..",
-        "..111111111111.."
+        "........",
+        ".......1",
+        "......12",
+        ".....122",
+        "....1222",
+        "....1222",
+        "....1221",
+        "....1222",
+        ".....122",
+        "......12",
+        ".....111",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
       ],
       q: [
-        "................",
-        "..11...11...11..",
-        "..121..131..121..",
-        "...121.121.121..",
-        "...12211221121..",
-        "....1222222221..",
-        "....1232222231..",
-        ".....122222221..",
-        ".....122322221..",
-        "......1222221...",
-        ".....12222221...",
-        "....1223222231..",
-        "...122222222221.",
-        "..1111111111111.",
-        "..1222222222221.",
-        "..1111111111111."
+        "........",
+        "1..1..11",
+        "12111211",
+        "12222222",
+        ".1222222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
       ],
       k: [
-        "................",
-        ".......11.......",
-        ".......11.......",
-        ".....111111.....",
-        ".....111111.....",
-        ".......11.......",
-        "....11122111....",
-        "...1232222231...",
-        "...1222112221...",
-        "....122222221...",
-        ".....1222221....",
-        "....122322231...",
-        "...12222222221..",
-        "..111111111111..",
-        "..122222222221..",
-        "..111111111111.."
+        ".......1",
+        ".....111",
+        ".......1",
+        ".......1",
+        "....1111",
+        "...12222",
+        "..122222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
       ]
     };
 
-    const PALETTES = {
+    function expandRow(s) {
+      var out = s || "";
+      var i;
+      if (out.length <= 8) {
+        while (out.length < 8) out += ".";
+        var mirror = "";
+        for (i = 7; i >= 0; i--) mirror += out.charAt(i);
+        return out + mirror;
+      }
+      while (out.length < 16) out += ".";
+      return out.substring(0, 16);
+    }
+
+    function buildGrid(src) {
+      var g = [], out = [], x, y;
+      for (y = 0; y < 16; y++) g.push(expandRow(src[y]));
+      for (y = 0; y < 16; y++) {
+        var row = "";
+        for (x = 0; x < 16; x++) {
+          var ch = g[y].charAt(x);
+          if (ch === "2") {
+            var right = x < 15 ? g[y].charAt(x + 1) : ".";
+            var below = y < 15 ? g[y + 1].charAt(x) : ".";
+            if ((x >= 7 && right === "1") || (below === "1" && y >= 11)) ch = "3";
+          }
+          row += ch;
+        }
+        out.push(row);
+      }
+      return out;
+    }
+
+    var PALETTES = {
       w: { outline: "#271b12", main: "#fffdf7", shade: "#d8cbb8" },
       b: { outline: "#09090d", main: "#3b3b49", shade: "#646478" }
     };
 
-    const spriteCache = {};
-    function getPieceCanvas(color, type) {
-      const key = color + type;
+    var spriteCache = {};
+    function getSprite(color, type) {
+      var key = color + type;
       if (spriteCache[key]) return spriteCache[key];
-      const c = document.createElement("canvas");
+      var c = document.createElement("canvas");
       c.width = 16;
       c.height = 16;
-      const ctx = c.getContext("2d");
-      const pal = PALETTES[color];
-      const grid = SPRITES[type];
-      for (let y = 0; y < 16; y++) {
-        for (let x = 0; x < 16; x++) {
-          const ch = grid[y][x];
+      var ctx = c.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d недоступен");
+      var pal = PALETTES[color];
+      var grid = buildGrid(SPRITE_SRC[type]);
+      var x, y;
+      for (y = 0; y < 16; y++) {
+        for (x = 0; x < 16; x++) {
+          var ch = grid[y].charAt(x);
           if (ch === ".") continue;
           ctx.fillStyle = ch === "1" ? pal.outline : (ch === "3" ? pal.shade : pal.main);
           ctx.fillRect(x, y, 1, 1);
@@ -302,50 +551,134 @@
       return c;
     }
 
-    // --- ЛЁГКИЙ ШАХМАТНЫЙ ДВИЖОК ---
-    const FILES = "abcdefgh";
-    function toIdx(sq) {
-      const f = FILES.indexOf(sq[0]);
-      const r = 8 - parseInt(sq[1], 10);
-      return r * 8 + f;
-    }
-    function toSq(idx) {
-      return FILES[idx % 8] + (8 - Math.floor(idx / 8));
-    }
-    function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+    // ============ ШАХМАТНЫЙ ДВИЖОК ============
+    // Фигура — строка "wp", "bn" и т.д. Доска — массив из 64 (0 = a8, 63 = h1).
+    // Рокировка — битмаска: 1 = wK, 2 = wQ, 4 = bK, 8 = bQ.
+    var FILES = "abcdefgh";
+    var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    var KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    var DG = [[-1,-1],[-1,1],[1,-1],[1,1]];
+    var OR = [[-1,0],[1,0],[0,-1],[0,1]];
 
-    function createInitialState() {
-      const back = ["r", "n", "b", "q", "k", "b", "n", "r"];
-      const board = Array(64).fill(null);
-      for (let c = 0; c < 8; c++) {
-        board[c] = { color: "b", type: back[c] };
-        board[8 + c] = { color: "b", type: "p" };
-        board[48 + c] = { color: "w", type: "p" };
-        board[56 + c] = { color: "w", type: back[c] };
+    function inB(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+    function sqName(i) { return FILES.charAt(i & 7) + (8 - (i >> 3)); }
+
+    function initialState() {
+      var back = ["r","n","b","q","k","b","n","r"];
+      var b = [], i;
+      for (i = 0; i < 64; i++) b.push(null);
+      for (i = 0; i < 8; i++) {
+        b[i] = "b" + back[i];
+        b[8 + i] = "bp";
+        b[48 + i] = "wp";
+        b[56 + i] = "w" + back[i];
       }
-      return {
-        board,
-        turn: "w",
-        castling: { wK: true, wQ: true, bK: true, bQ: true },
-        ep: null,
-        sanHistory: [],
-        snapshots: []
-      };
+      return { board: b, turn: "w", castling: 15, ep: -1, half: 0 };
     }
 
-    function cloneState(st) {
-      return {
-        board: st.board.map(p => (p ? { ...p } : null)),
-        turn: st.turn,
-        castling: { ...st.castling },
-        ep: st.ep,
-        sanHistory: [...st.sanHistory],
-        snapshots: st.snapshots
-      };
+    function isAttacked(board, idx, by) {
+      var tr = idx >> 3, tc = idx & 7, k, rr, cc, p, dr, dc;
+      var pd = by === "w" ? 1 : -1;
+      for (k = -1; k <= 1; k += 2) {
+        rr = tr + pd; cc = tc + k;
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "p") return true;
+      }
+      for (k = 0; k < 8; k++) {
+        rr = tr + KN[k][0]; cc = tc + KN[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "n") return true;
+        rr = tr + KG[k][0]; cc = tc + KG[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "k") return true;
+      }
+      for (k = 0; k < 4; k++) {
+        dr = OR[k][0]; dc = OR[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "r" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+        dr = DG[k][0]; dc = DG[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "b" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+      }
+      return false;
     }
 
-    function isSquareAttacked(board, targetIdx, byColor) {
-      const tr = Math.floor(targetIdx / 8), tc = targetIdx % 8;
+    function findKing(board, color) {
+      var i;
+      for (i = 0; i < 64; i++) if (board[i] === color + "k") return i;
+      return -1;
+    }
+
+    function isInCheck(board, color) {
+      var k = findKing(board, color);
+      if (k < 0) return false;
+      return isAttacked(board, k, color === "w" ? "b" : "w");
+    }
+
+    function applyMove(st, m) {
+      var b = st.board.slice();
+      var piece = b[m.from];
+      var col = piece.charAt(0), type = piece.charAt(1);
+      var cast = st.castling, ep = -1, half = st.half + 1, row;
+      b[m.from] = null;
+      if (m.epCap >= 0) b[m.epCap] = null;
+      if (m.cap || m.epCap >= 0 || type === "p") half = 0;
+      b[m.to] = m.promo ? col + m.promo : piece;
+      if (m.castle) {
+        row = col === "w" ? 7 : 0;
+        if (m.castle === "K") { b[row * 8 + 5] = b[row * 8 + 7]; b[row * 8 + 7] = null; }
+        else { b[row * 8 + 3] = b[row * 8]; b[row * 8] = null; }
+      }
+      if (type === "p" && Math.abs(m.to - m.from) === 16) ep = (m.from + m.to) >> 1;
+      if (type === "k") cast &= (col === "w" ? ~3 : ~12);
+      if (m.from === 56 || m.to === 56) cast &= ~2;
+      if (m.from === 63 || m.to === 63) cast &= ~1;
+      if (m.from === 0 || m.to === 0) cast &= ~8;
+      if (m.from === 7 || m.to === 7) cast &= ~4;
+      return { board: b, turn: st.turn === "w" ? "b" : "w", castling: cast, ep: ep, half: half };
+    }
+
+    function newMove(from, to, piece, cap) {
+      return { from: from, to: to, piece: piece, cap: cap || null, promo: null, epCap: -1, castle: null, next: null, o: 0 };
+    }
+
+    function emit(st, moves, color, caps, m) {
+      if (caps && !m.cap && m.epCap < 0 && !m.promo) return;
+      var sim = applyMove(st, m);
+      if (isInCheck(sim.board, color)) return;
+      m.next = sim;
+      moves.push(m);
+    }
+
+    function genMoves(st, caps) {
+      var moves = [], b = st.board, color = st.turn, opp = color === "w" ? "b" : "w";
+      var from, p, t, r, c, k, d, rr, cc, to, x, m, dirs, dir, startRow, promoRow, row;
+      for (from = 0; from < 64; from++) {
+        p = b[from];
+        if (!p || p.charAt(0) !== color) continue;
+        t = p.charAt(1); r = from >> 3; c = from & 7;
+
+        if (t === "p") {
+          dir = color === "w" ? -1 : 1;
+          startRow = color === "w" ? 6 : 1;
+          promoRow = color === "w" ? 0 : 7;
+          rr = r + dir;
+          if (rr >= 0 && rr < 8) {
+            to = rr * 8 + c;
+            if (!b[to]) {
+              m = newMove(from, to, p, null);
+              if (rr === promoRow) m.promo = "q";
+              emit(st, moves, color, caps, m);
+              if (r === startRow && !b[to + dir * 8]) {
+                emit(st, moves, color, caps, newMove(from, to + dir * 8, p, null));
+              }
+            }
+            for (k = -1; k <= 1; k += 2) {
+              cc = c + k;
+ = targetIdx % 8;
 
       // Пешки
       const pDir = byColor === "w" ? 1 : -1;
