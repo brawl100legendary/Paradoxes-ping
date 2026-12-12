@@ -2,7 +2,8 @@ name: Season Notifications
 
 on:
   schedule:
-    - cron: "55 14 * * *"
+    # 14:35 UTC = 19:35 Asia/Almaty (запуск заранее, скрипт сам ждёт до 19:55:00)
+    - cron: "35 14 * * *"
   workflow_dispatch:
 
 jobs:
