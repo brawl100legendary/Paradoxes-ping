@@ -1,0 +1,1739 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Шахматы — Aiden & Pakytaah</title>
+
+  <script>
+  (function () {
+    var queue = [];
+    var box = null;
+    var head = null;
+
+    function ensureBox() {
+      if (box) return box;
+      if (!document.body) return null;
+      box = document.createElement("div");
+      box.id = "dbg";
+      head = document.createElement("div");
+      head.className = "dbg-head";
+      head.textContent = "Ошибка в скрипте (нажми, чтобы скрыть)";
+      box.appendChild(head);
+      box.onclick = function () { box.style.display = "none"; };
+      document.body.appendChild(box);
+      return box;
+    }
+
+    function flush() {
+      var b = ensureBox();
+      if (!b) return;
+      while (queue.length) {
+        var d = document.createElement("div");
+        d.className = "dbg-line";
+        d.textContent = queue.shift();
+        b.appendChild(d);
+      }
+      b.style.display = "block";
+    }
+
+    window.__dbg = function (text) {
+      if (queue.length < 30) queue.push(String(text));
+      flush();
+    };
+
+    window.onerror = function (msg, src, line, col, err) {
+      var file = src ? String(src).split("/").pop() : "inline";
+      var t = "⚠ " + msg + "\n   " + file + ", строка " + (line || "?") + ", символ " + (col || "?");
+      if (err && err.stack) t += "\n" + String(err.stack).split("\n").slice(0, 4).join("\n");
+      window.__dbg(t);
+      return false;
+    };
+
+    window.addEventListener("unhandledrejection", function (e) {
+      var r = e && e.reason;
+      var t = "⚠ Promise: " + (r && (r.stack || r.message) ? (r.stack || r.message) : String(r));
+      window.__dbg(t);
+    });
+
+    window.addEventListener("error", function (e) {
+      var t = e && e.target;
+      if (t && t !== window && t.tagName === "SCRIPT") {
+        var src = t.src || "";
+        if (src.indexOf("telegram.org") !== -1) return;
+        window.__dbg("⚠ Не загрузился скрипт: " + (src || "?"));
+      }
+    }, true);
+
+    document.addEventListener("DOMContentLoaded", flush);
+
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        if (!window.__booted) {
+          window.__dbg("⚠ Основной скрипт не завершил запуск (__booted не выставлен)");
+        } else {
+          var b = document.getElementById("board");
+          if (b && b.children.length === 0) window.__dbg("⚠ Доска пуста после запуска");
+        }
+      }, 1500);
+    });
+  })();
+  </script>
+
+  <style>
+    :root {
+      --bg: #141418;
+      --text: #f4f4f5;
+      --card: #222229;
+      --btn: #3b82f6;
+      --btn-text: #ffffff;
+      --bg: var(--tg-theme-bg-color, #141418);
+      --text: var(--tg-theme-text-color, #f4f4f5);
+      --card: var(--tg-theme-secondary-bg-color, #222229);
+      --btn: var(--tg-theme-button-color, #3b82f6);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+      --sq-light: #e6d5b8;
+      --sq-dark: #96724b;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      padding: 12px;
+      background: #141418;
+      background: var(--bg);
+      color: #f4f4f5;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+    }
+    .app {
+      width: 100%;
+      max-width: 390px;
+      margin: 0 auto;
+    }
+    .header {
+      background: #222229;
+      background: var(--card);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .avatar-wrap {
+      position: relative;
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      overflow: hidden;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      margin-right: 10px;
+      background: #2e2e38;
+      border: 2px solid rgba(255,255,255,0.16);
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 20px;
+    }
+    .avatar {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .info { -webkit-flex: 1; flex: 1; min-width: 0; }
+    .name-row {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+    }
+    .name { font-weight: 700; font-size: 15px; margin-right: 6px; }
+    .elo {
+      font-weight: 700;
+      font-size: 11px;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.16);
+      padding: 2px 6px;
+      border-radius: 6px;
+      margin-right: 4px;
+    }
+    .tag {
+      font-weight: 500;
+      opacity: 0.72;
+      font-size: 11px;
+      background: rgba(255,255,255,0.08);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    /* Фиксированная высота строки реплики — никогда не сдвигает доску */
+    .quote {
+      font-size: 12px;
+      opacity: 0.85;
+      margin-top: 4px;
+      height: 32px;
+      line-height: 16px;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .status {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      height: 20px;
+      line-height: 20px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Квадратная доска: padding-top:100% даёт высоту = ширине в любом WebView */
+    .board-wrap {
+      position: relative;
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #96724b;
+      box-shadow: 0 0 0 2px rgba(255,255,255,0.1), 0 12px 28px rgba(0,0,0,0.45);
+    }
+    .board-wrap::before {
+      content: "";
+      display: block;
+      padding-top: 100%;
+    }
+    .board {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+    }
+    .sq {
+      position: absolute;
+      width: 12.5%;
+      height: 12.5%;
+      cursor: pointer;
+    }
+    .light { background: #e6d5b8; background: var(--sq-light); }
+    .dark { background: #96724b; background: var(--sq-dark); }
+    .sq.last::before, .sq.chk::before, .sq.sel::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 0;
+    }
+    .sq.last::before { background: rgba(59, 130, 246, 0.42); }
+    .sq.chk::before { background: rgba(239, 68, 68, 0.65); }
+    .sq.sel::before { background: rgba(250, 204, 21, 0.72); }
+    .sq canvas {
+      position: absolute;
+      top: 0; right: 0; bottom: 0; left: 0;
+      margin: auto;
+      width: 84%;
+      height: 84%;
+      z-index: 1;
+      pointer-events: none;
+      image-rendering: -webkit-optimize-contrast;
+      image-rendering: -moz-crisp-edges;
+      image-rendering: crisp-edges;
+      image-rendering: pixelated;
+    }
+    .sq.dot::after {
+      content: "";
+      position: absolute;
+      top: 36%; left: 36%;
+      width: 28%; height: 28%;
+      border-radius: 50%;
+      background: rgba(20, 20, 24, 0.38);
+      z-index: 2;
+      pointer-events: none;
+    }
+    .sq.cap::after {
+      content: "";
+      position: absolute;
+      top: 6%; left: 6%;
+      width: 88%; height: 88%;
+      border-radius: 50%;
+      border: 4px solid rgba(220, 38, 38, 0.75);
+      z-index: 2;
+      pointer-events: none;
+    }
+    .coord {
+      position: absolute;
+      font-size: 9px;
+      line-height: 1;
+      font-weight: 700;
+      opacity: 0.7;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .coord.f { right: 2px; bottom: 2px; }
+    .coord.rk { left: 2px; top: 2px; }
+    .light .coord { color: #96724b; }
+    .dark .coord { color: #e6d5b8; }
+
+    .result {
+      display: none;
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 10;
+      padding: 16px;
+      background: rgba(10, 10, 14, 0.74);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+    }
+    .result.show {
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+    }
+    .result-card {
+      width: 100%;
+      max-width: 300px;
+      text-align: center;
+      padding: 18px 16px 14px;
+      border-radius: 16px;
+      background: #222229;
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 16px 36px rgba(0,0,0,0.55);
+    }
+    .result-title { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .result-title.win { color: #4ade80; }
+    .result-title.loss { color: #f87171; }
+    .result-title.draw { color: #facc15; }
+    .result-sub { font-size: 13px; opacity: 0.85; margin-bottom: 8px; }
+    .result-quote { font-size: 12px; opacity: 0.7; font-style: italic; margin-bottom: 14px; line-height: 1.3; }
+    .result-card button {
+      display: block;
+      width: 100%;
+      -webkit-flex: none;
+      flex: none;
+      margin: 0 0 8px;
+    }
+    .result-card button:last-child { margin-bottom: 0; }
+
+    /* Модалка выбора соперника */
+    .picker {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 200;
+      padding: 16px;
+      background: rgba(8, 8, 12, 0.78);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+    }
+    .picker.show {
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+    }
+    .picker-card {
+      width: 100%;
+      max-width: 340px;
+      padding: 16px;
+      border-radius: 16px;
+      background: #222229;
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 18px 40px rgba(0,0,0,0.6);
+    }
+    .picker-title {
+      font-size: 16px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    .opp-item {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      padding: 10px;
+      border-radius: 12px;
+      margin-bottom: 8px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      cursor: pointer;
+    }
+    .opp-item.active {
+      border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.14);
+    }
+    .opp-item:last-of-type { margin-bottom: 12px; }
+    .opp-ava-box {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      overflow: hidden;
+      -webkit-flex-shrink: 0;
+      flex-shrink: 0;
+      margin-right: 10px;
+      background: #2e2e38;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .opp-ava-box img {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    .opp-meta { -webkit-flex: 1; flex: 1; min-width: 0; }
+    .opp-name { font-weight: 700; font-size: 14px; }
+    .opp-desc { font-size: 11px; opacity: 0.78; margin-top: 2px; }
+    .picker-card button.close-btn {
+      display: block;
+      width: 100%;
+      -webkit-flex: none;
+      flex: none;
+      margin: 0;
+    }
+
+    .controls {
+      display: -webkit-flex;
+      display: flex;
+      margin-top: 12px;
+    }
+    button {
+      -webkit-flex: 1;
+      flex: 1;
+      margin-right: 6px;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #3b82f6;
+      background: var(--btn);
+      color: #fff;
+      color: var(--btn-text);
+      cursor: pointer;
+      font-family: inherit;
+    }
+    button:last-child { margin-right: 0; }
+    button.sec {
+      background: #222229;
+      background: var(--card);
+      color: #f4f4f5;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .result-card button.sec { background: rgba(255,255,255,0.06); }
+
+    #dbg {
+      display: none;
+      position: fixed;
+      left: 6px; right: 6px; bottom: 6px;
+      z-index: 9999;
+      max-height: 45vh;
+      overflow: auto;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #7f1d1d;
+      color: #fff;
+      font: 11px/1.35 monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    #dbg * { -webkit-user-select: text; user-select: text; }
+    .dbg-head { font-weight: 700; margin-bottom: 4px; }
+    .dbg-line { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.25); }
+
+    /* Фиксированная геометрия шапки: смена реплик/имён не двигает доску */
+    .header { height: 88px; overflow: hidden; }
+    .name-row {
+      -webkit-flex-wrap: nowrap; flex-wrap: nowrap;
+      height: 20px; line-height: 20px;
+      overflow: hidden; white-space: nowrap;
+    }
+    .name, .elo { -webkit-flex-shrink: 0; flex-shrink: 0; }
+    .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* Стандартные (не пиксельные) фигуры для Pakytaah */
+    .sq svg.piece-def {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="header">
+      <div class="avatar-wrap" id="avaFallback">A<img class="avatar" id="avaImg" src="avatar.jpg" alt="Соперник" onerror="this.style.display='none'" /></div>
+      <div class="info">
+        <div class="name-row">
+          <span class="name" id="oppName">Aiden</span>
+          <span class="elo" id="oppElo">?484 эло</span>
+          <span class="tag" id="oppTag">стиль Фишера</span>
+        </div>
+        <div class="quote" id="quote">«Я не верю в психологию. Я верю в хорошие ходы.»</div>
+      </div>
+    </div>
+
+    <div class="status" id="status">Твой ход (Белые)</div>
+
+    <div class="board-wrap" id="boardWrap">
+      <div class="board" id="board"></div>
+      <div class="result" id="result">
+        <div class="result-card">
+          <div class="result-title" id="resTitle"></div>
+          <div class="result-sub" id="resSub"></div>
+          <div class="result-quote" id="resQuote"></div>
+          <button id="btnRestart" type="button">Начать заново</button>
+          <button id="btnView" type="button" class="sec">Посмотреть доску</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btnOpp" type="button" class="sec">Сменить соперника</button>
+      <button id="btnW" type="button">Белыми</button>
+      <button id="btnB" type="button" class="sec">Чёрными</button>
+      <button id="btnUndo" type="button" class="sec">Назад</button>
+    </div>
+  </div>
+
+  <div class="picker" id="picker">
+    <div class="picker-card">
+      <div class="picker-title">Выбор соперника</div>
+      <div class="opp-item active" id="pickAiden">
+        <div class="opp-ava-box">A<img src="avatar.jpg" alt="Aiden" onerror="this.style.display='none'" /></div>
+        <div class="opp-meta">
+          <div class="opp-name">Aiden · ?484 эло</div>
+          <div class="opp-desc">Стиль Фишера: Найдорф, Староиндийская, пара слонов</div>
+        </div>
+      </div>
+      <div class="opp-item" id="pickPakytaah">
+        <div class="opp-ava-box">P<img src="avatar2.png" alt="Pakytaah" onerror="this.style.display='none'" /></div>
+        <div class="opp-meta">
+          <div class="opp-name">Pakytaah · 700 эло</div>
+          <div class="opp-desc">Живые дебюты (Скандинавская, Пирца, Каро-Канн, Итальянская...) и непредсказуемые ходы</div>
+        </div>
+      </div>
+      <button type="button" class="close-btn sec" id="btnClosePicker">Закрыть</button>
+    </div>
+  </div>
+
+  <script>
+    function $(id) { return document.getElementById(id); }
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    try {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+      }
+    } catch (e0) {}
+
+    var SPRITE_SRC = {
+      p: [
+        "........",
+        "........",
+        ".....111",
+        "....1222",
+        "....1222",
+        "....1222",
+        ".....111",
+        "...12222",
+        ".....122",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      r: [
+        "........",
+        ".1111.11",
+        ".1221.12",
+        ".1221.12",
+        ".1111111",
+        "..122222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1222222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      n: [
+        "................",
+        "......11.11.....",
+        ".....12211221...",
+        "....1222222221..",
+        "...122122222221.",
+        "..12222222222221",
+        ".1222222222221..",
+        ".12222222221....",
+        "..12222222221...",
+        "...122222222221.",
+        "....122222222221",
+        "...1222222222221",
+        "..12222222222221",
+        ".122222222222221",
+        ".11111111111111.",
+        "................"
+      ],
+      b: [
+        "........",
+        ".......1",
+        "......12",
+        ".....122",
+        "....1222",
+        "....1222",
+        "....1221",
+        "....1222",
+        ".....122",
+        "......12",
+        ".....111",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      q: [
+        "........",
+        "1..1..11",
+        "12111211",
+        "12222222",
+        ".1222222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      k: [
+        ".......1",
+        ".....111",
+        ".......1",
+        ".......1",
+        "....1111",
+        "...12222",
+        "..122222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ]
+    };
+
+    function expandRow(s) {
+      var out = s || "";
+      var i;
+      if (out.length <= 8) {
+        while (out.length < 8) out += ".";
+        var mirror = "";
+        for (i = 7; i >= 0; i--) mirror += out.charAt(i);
+        return out + mirror;
+      }
+      while (out.length < 16) out += ".";
+      return out.substring(0, 16);
+    }
+
+    function buildGrid(src) {
+      var g = [], out = [], x, y;
+      for (y = 0; y < 16; y++) g.push(expandRow(src[y]));
+      for (y = 0; y < 16; y++) {
+        var row = "";
+        for (x = 0; x < 16; x++) {
+          var ch = g[y].charAt(x);
+          if (ch === "2") {
+            var right = x < 15 ? g[y].charAt(x + 1) : ".";
+            var below = y < 15 ? g[y + 1].charAt(x) : ".";
+            if ((x >= 7 && right === "1") || (below === "1" && y >= 11)) ch = "3";
+          }
+          row += ch;
+        }
+        out.push(row);
+      }
+      return out;
+    }
+
+    var PALETTES = {
+      w: { outline: "#271b12", main: "#fffdf7", shade: "#d8cbb8" },
+      b: { outline: "#09090d", main: "#3b3b49", shade: "#646478" }
+    };
+
+    var spriteCache = {};
+    var GLYPH = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F" };
+    var SVGNS = "http://www.w3.org/2000/svg";
+    // true — у Pakytaah стандартными станут только пешки, false — все фигуры
+    var PAKY_DEFAULT_ONLY_PAWNS = false;
+
+    // Стандартная (юникод) фигура для Pakytaah
+    function getDefaultPiece(color, type) {
+      var svg = document.createElementNS(SVGNS, "svg");
+      svg.setAttribute("viewBox", "0 0 100 100");
+      svg.setAttribute("class", "piece-def");
+      var t = document.createElementNS(SVGNS, "text");
+      t.setAttribute("x", "50");
+      t.setAttribute("y", "79");
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("font-size", "86");
+      t.setAttribute("font-family", '"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans","Apple Symbols","Arial Unicode MS",sans-serif');
+      t.setAttribute("stroke-linejoin", "round");
+      t.setAttribute("style", "paint-order:stroke");
+      if (color === "w") {
+        t.setAttribute("fill", "#ffffff");
+        t.setAttribute("stroke", "#1b1b1b");
+        t.setAttribute("stroke-width", "5");
+      } else {
+        t.setAttribute("fill", "#1b1b1b");
+        t.setAttribute("stroke", "#d4d4d4");
+        t.setAttribute("stroke-width", "3");
+      }
+      t.textContent = GLYPH[type] + "\uFE0E";
+      svg.appendChild(t);
+      return svg;
+    }
+
+    function getPieceNode(color, type) {
+      var opp = getOpp();
+      if (opp.pixel) return getSprite(color, type);
+      if (PAKY_DEFAULT_ONLY_PAWNS && type !== "p") return getSprite(color, type);
+      return getDefaultPiece(color, type);
+    }
+    // Каждой клетке — своя копия холста (один DOM-узел нельзя вставить в несколько клеток)
+    function getSprite(color, type) {
+      var src = buildSprite(color, type);
+      var c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      var ctx = c.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d недоступен");
+      ctx.drawImage(src, 0, 0);
+      return c;
+    }
+
+    function buildSprite(color, type) {
+      var key = color + type;
+      if (spriteCache[key]) return spriteCache[key];
+      var c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      var ctx = c.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d недоступен");
+      var pal = PALETTES[color];
+      var grid = buildGrid(SPRITE_SRC[type]);
+      var x, y;
+      for (y = 0; y < 16; y++) {
+        for (x = 0; x < 16; x++) {
+          var ch = grid[y].charAt(x);
+          if (ch === ".") continue;
+          ctx.fillStyle = ch === "1" ? pal.outline : (ch === "3" ? pal.shade : pal.main);
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      spriteCache[key] = c;
+      return c;
+    }
+
+    var FILES = "abcdefgh";
+    var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    var KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    var DG = [[-1,-1],[-1,1],[1,-1],[1,1]];
+    var OR = [[-1,0],[1,0],[0,-1],[0,1]];
+
+    function inB(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+    function sqName(i) { return FILES.charAt(i & 7) + (8 - (i >> 3)); }
+
+    function initialState() {
+      var back = ["r","n","b","q","k","b","n","r"];
+      var b = [], i;
+      for (i = 0; i < 64; i++) b.push(null);
+      for (i = 0; i < 8; i++) {
+        b[i] = "b" + back[i];
+        b[8 + i] = "bp";
+        b[48 + i] = "wp";
+        b[56 + i] = "w" + back[i];
+      }
+      return { board: b, turn: "w", castling: 15, ep: -1, half: 0, san: [] };
+    }
+
+    function isAttacked(board, idx, by) {
+      var tr = idx >> 3, tc = idx & 7, k, rr, cc, p, dr, dc;
+      var pd = by === "w" ? 1 : -1;
+      for (k = -1; k <= 1; k += 2) {
+        rr = tr + pd; cc = tc + k;
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "p") return true;
+      }
+      for (k = 0; k < 8; k++) {
+        rr = tr + KN[k][0]; cc = tc + KN[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "n") return true;
+        rr = tr + KG[k][0]; cc = tc + KG[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "k") return true;
+      }
+      for (k = 0; k < 4; k++) {
+        dr = OR[k][0]; dc = OR[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "r" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+        dr = DG[k][0]; dc = DG[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "b" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+      }
+      return false;
+    }
+
+    function findKing(board, color) {
+      var i;
+      for (i = 0; i < 64; i++) if (board[i] === color + "k") return i;
+      return -1;
+    }
+
+    function isInCheck(board, color) {
+      var k = findKing(board, color);
+      if (k < 0) return false;
+      return isAttacked(board, k, color === "w" ? "b" : "w");
+    }
+
+    function applyMove(st, m) {
+      var b = st.board.slice();
+      var piece = b[m.from];
+      var col = piece.charAt(0), type = piece.charAt(1);
+      var cast = st.castling, ep = -1, half = st.half + 1, row;
+      var capPiece = m.cap || b[m.to];
+      b[m.from] = null;
+      if (m.epCap >= 0) b[m.epCap] = null;
+      if (capPiece || m.epCap >= 0 || type === "p") half = 0;
+      b[m.to] = m.promo ? col + m.promo : piece;
+      if (m.castle) {
+        row = col === "w" ? 7 : 0;
+        if (m.castle === "K") { b[row * 8 + 5] = b[row * 8 + 7]; b[row * 8 + 7] = null; }
+        else { b[row * 8 + 3] = b[row * 8]; b[row * 8] = null; }
+      }
+      if (type === "p" && Math.abs(m.to - m.from) === 16) ep = (m.from + m.to) >> 1;
+      if (type === "k") cast &= (col === "w" ? ~3 : ~12);
+      if (m.from === 56 || m.to === 56) cast &= ~2;
+      if (m.from === 63 || m.to === 63) cast &= ~1;
+      if (m.from === 0 || m.to === 0) cast &= ~8;
+      if (m.from === 7 || m.to === 7) cast &= ~4;
+
+      var moveTag = "";
+      if (m.castle === "K") moveTag = "O-O";
+      else if (m.castle === "Q") moveTag = "O-O-O";
+      else {
+        if (type !== "p") moveTag += type.toUpperCase();
+        if (capPiece || m.epCap >= 0) {
+          if (type === "p") moveTag += FILES.charAt(m.from & 7);
+          moveTag += "x";
+        }
+        moveTag += sqName(m.to);
+        if (m.promo) moveTag += "=" + m.promo.toUpperCase();
+      }
+      return {
+        board: b,
+        turn: st.turn === "w" ? "b" : "w",
+        castling: cast,
+        ep: ep,
+        half: half,
+        san: st.san.concat(moveTag)
+      };
+    }
+
+    function newMove(from, to, piece, cap) {
+      return { from: from, to: to, piece: piece, cap: cap || null, promo: null, epCap: -1, castle: null, next: null };
+    }
+
+    function emit(st, moves, color, m) {
+      var sim = applyMove(st, m);
+      if (isInCheck(sim.board, color)) return;
+      m.next = sim;
+      moves.push(m);
+    }
+
+    function genMoves(st) {
+      var moves = [], b = st.board, color = st.turn, opp = color === "w" ? "b" : "w";
+      var from, p, t, r, c, k, d, rr, cc, to, m, dir, startRow, promoRow, row;
+      for (from = 0; from < 64; from++) {
+        p = b[from];
+        if (!p || p.charAt(0) !== color) continue;
+        t = p.charAt(1); r = from >> 3; c = from & 7;
+
+        if (t === "p") {
+          dir = color === "w" ? -1 : 1;
+          startRow = color === "w" ? 6 : 1;
+          promoRow = color === "w" ? 0 : 7;
+          rr = r + dir;
+          if (rr >= 0 && rr < 8) {
+            to = rr * 8 + c;
+            if (!b[to]) {
+              m = newMove(from, to, p, null);
+              if (rr === promoRow) m.promo = "q";
+              emit(st, moves, color, m);
+              if (r === startRow && !b[to + dir * 8]) {
+                emit(st, moves, color, newMove(from, to + dir * 8, p, null));
+              }
+            }
+            for (k = -1; k <= 1; k += 2) {
+              cc = c + k;
+              if (cc >= 0 && cc < 8) {
+                to = rr * 8 + cc;
+                if (b[to] && b[to].charAt(0) === opp) {
+                  m = newMove(from, to, p, b[to]);
+                  if (rr === promoRow) m.promo = "q";
+                  emit(st, moves, color, m);
+                } else if (st.ep === to) {
+                  m = newMove(from, to, p, b[r * 8 + cc]);
+                  m.epCap = r * 8 + cc;
+                  emit(st, moves, color, m);
+                }
+              }
+            }
+          }
+        } else if (t === "n") {
+          for (k = 0; k < 8; k++) {
+            rr = r + KN[k][0]; cc = c + KN[k][1];
+            if (inB(rr, cc)) {
+              to = rr * 8 + cc;
+              if (!b[to] || b[to].charAt(0) === opp) emit(st, moves, color, newMove(from, to, p, b[to]));
+            }
+          }
+        } else if (t === "b" || t === "r" || t === "q") {
+          var dirs = [];
+          if (t === "b" || t === "q") dirs = dirs.concat(DG);
+          if (t === "r" || t === "q") dirs = dirs.concat(OR);
+          for (d = 0; d < dirs.length; d++) {
+            rr = r + dirs[d][0]; cc = c + dirs[d][1];
+            while (inB(rr, cc)) {
+              to = rr * 8 + cc;
+              if (!b[to]) {
+                emit(st, moves, color, newMove(from, to, p, null));
+              } else {
+                if (b[to].charAt(0) === opp) emit(st, moves, color, newMove(from, to, p, b[to]));
+                break;
+              }
+              rr += dirs[d][0]; cc += dirs[d][1];
+            }
+          }
+        } else if (t === "k") {
+          for (k = 0; k < 8; k++) {
+            rr = r + KG[k][0]; cc = c + KG[k][1];
+            if (inB(rr, cc)) {
+              to = rr * 8 + cc;
+              if (!b[to] || b[to].charAt(0) === opp) emit(st, moves, color, newMove(from, to, p, b[to]));
+            }
+          }
+          if (!isInCheck(b, color)) {
+            row = color === "w" ? 7 : 0;
+            if (color === "w") {
+              if ((st.castling & 1) && !b[row * 8 + 5] && !b[row * 8 + 6] &&
+                  !isAttacked(b, row * 8 + 5, "b") && !isAttacked(b, row * 8 + 6, "b")) {
+                m = newMove(from, row * 8 + 6, p, null);
+                m.castle = "K";
+                emit(st, moves, color, m);
+              }
+              if ((st.castling & 2) && !b[row * 8 + 1] && !b[row * 8 + 2] && !b[row * 8 + 3] &&
+                  !isAttacked(b, row * 8 + 2, "b") && !isAttacked(b, row * 8 + 3, "b")) {
+                m = newMove(from, row * 8 + 2, p, null);
+                m.castle = "Q";
+                emit(st, moves, color, m);
+              }
+            } else {
+              if ((st.castling & 4) && !b[row * 8 + 5] && !b[row * 8 + 6] &&
+                  !isAttacked(b, row * 8 + 5, "w") && !isAttacked(b, row * 8 + 6, "w")) {
+                m = newMove(from, row * 8 + 6, p, null);
+                m.castle = "K";
+                emit(st, moves, color, m);
+              }
+              if ((st.castling & 8) && !b[row * 8 + 1] && !b[row * 8 + 2] && !b[row * 8 + 3] &&
+                  !isAttacked(b, row * 8 + 2, "w") && !isAttacked(b, row * 8 + 3, "w")) {
+                m = newMove(from, row * 8 + 2, p, null);
+                m.castle = "Q";
+                emit(st, moves, color, m);
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    // ============ ПРОФИЛИ СОПЕРНИКОВ ============
+    var AIDEN_BOOK = {
+      "": ["e4"],
+      "e4": ["c5"],
+      "e4,Nf3": ["d6"],
+      "e4,Nf3,d4": ["cxd4"],
+      "e4,Nf3,d4,Nxd4": ["Nf6"],
+      "e4,Nf3,d4,Nxd4,Nc3": ["a6"],
+      "d4": ["Nf6"],
+      "d4,c4": ["g6"],
+      "e4,e5": ["Nf3"],
+      "e4,e5,Nf3,Nc6": ["Bb5"],
+      "e4,e5,Nf3,Nc6,Bb5,a6": ["Ba4"]
+    };
+
+    var PAKYTAAH_LINES = [
+      "e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5",
+      "e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6 Be2 Bg7 O-O O-O",
+      "e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O c6",
+      "e4 d6 d4 Nf6 Nc3 g6 f4 Bg7 Nf3 O-O Bd3 Na6",
+      "f4 d5 Nf3 Nf6 e3 g6 Be2 Bg7 O-O O-O d3 c5",
+      "f4 Nf6 Nf3 g6 e3 Bg7 Be2 O-O O-O d6",
+      "f4 e5 fxe5 d6 exd6 Bxd6 Nf3 Nf6",
+      "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7",
+      "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 Nc6",
+      "e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 e6 Nf3 Be7",
+      "e4 c6 c3 d5 exd5 cxd5 d4 Nf6 Nf3 Nc6 Bd3 Bg4 O-O e6",
+      "e4 c6 c3 d5 e5 Bf5 Nf3 e6 d4 Nd7 Be2 Ne7",
+      "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O",
+      "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O c3 d6",
+      "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4 Nc3 Nxe4",
+      "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Na5 Bc2 c5 d4 Qc7",
+      "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5",
+      "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4 Ba6",
+      "e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 O-O Nxe4 Re1 d5 Bxd5 Qxd5 Nc3 Qa5",
+      "e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6",
+      "e4 e5 f4 Bc5 Nf3 d6 c3 Nf6 d4 exd4",
+      "e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O",
+      "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 a3 Nh6",
+      "e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3 bxc3 Ne7",
+      "e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7 Bxf6 Bxf6 Nf3 O-O Bd3 c5",
+      "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6",
+      "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6",
+      "e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nc3 Qc7 Be3 a6",
+      "e4 c5 c3 d5 exd5 Qxd5 d4 Nf6 Nf3 e6 Be2 cxd4 cxd4 Nc6",
+      "e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6 Be3 e6",
+      "Nf3 d5 c4 e6 g3 Nf6 Bg2 Be7 O-O O-O b3 b6",
+      "Nf3 Nf6 c4 g6 Nc3 Bg7 e4 d6 d4 O-O Be2 e5",
+      "Nf3 c5 c4 Nf6 Nc3 Nc6 g3 g6 Bg2 Bg7 O-O O-O",
+      "Nf3 d5 g3 Nf6 Bg2 e6 O-O Be7 d3 O-O e4 c5",
+      "Nf3 d5 g3 c5 Bg2 Nc6 O-O e5 d3 Nf6 c3 Be7",
+      "c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5 Bg2 Nb6",
+      "c4 c5 Nc3 Nf6 Nf3 Nc6 g3 g6 Bg2 Bg7 O-O O-O",
+      "c4 e6 Nc3 d5 d4 Nf6 Nf3 Be7 Bg5 O-O",
+      "d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7 O-O O-O c4 d6",
+      "d4 f5 c4 Nf6 g3 e6 Bg2 d5 Nf3 c6 O-O Bd6",
+      "e4 Nf6 e5 Nd5 d4 d6 Nf3 Bg4 Be2 e6 O-O Be7",
+      "e4 Nf6 e5 Nd5 c4 Nb6 d4 d6 f4 dxe5 fxe5 Nc6",
+      "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5",
+      "d4 Nf6 Nf3 g6 g3 Bg7 Bg2 O-O O-O d6 c4 Nc6",
+      "d4 d5 Nf3 Nf6 Bf4 e6 e3 Bd6 Bg3 O-O Bd3 c5",
+      "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6"
+    ];
+
+    function addLine(book, line) {
+      var mv = line.split(" "), i, key;
+      for (i = 0; i < mv.length; i++) {
+        key = mv.slice(0, i).join(",");
+        if (!book[key]) book[key] = [];
+        if (book[key].indexOf(mv[i]) < 0) book[key].push(mv[i]);
+      }
+    }
+
+    var PAKYTAAH_BOOK = (function () {
+      var b = {}, i;
+      for (i = 0; i < PAKYTAAH_LINES.length; i++) addLine(b, PAKYTAAH_LINES[i]);
+      return b;
+    })();
+
+    var OPPONENTS = {
+      aiden: {
+        id: "aiden",
+        name: "Aiden",
+        elo: "?484 эло",
+        tag: "стиль Фишера",
+        avatar: "avatar.jpg",
+        fallback: "A",
+        depth: 2,
+        noise: 0,
+        blunderRate: 0,
+        pixel: true,
+        engine: "max",
+        thinkMs: 1600,
+        book: AIDEN_BOOK,
+        quotes: {
+          start: "«Я не верю в психологию. Я верю в хорошие ходы.»",
+          capture: ["«Забираю. Всё просто.»", "«Лишний материал — моя любимая тактика.»", "«Ты сам это отдал.»"],
+          check: ["«Шах. Считай варианты точнее.»", "«Королю здесь неспокойно.»"],
+          win: "«Мат. Партия окончена.»",
+          lose: "«Неплохо... Но в реванше я не ошибусь.»",
+          draw: "«Ничья. Скучно, давай ещё раз.»"
+        }
+      },
+      pakytaah: {
+        id: "pakytaah",
+        name: "Pakytaah",
+        elo: "700 эло",
+        tag: "живые ходы",
+        avatar: "avatar2.png",
+        fallback: "P",
+        depth: 1,
+        noise: 42,
+        blunderRate: 0.18,
+        openBlunderMul: 0.35,
+        develop: true,
+        pixel: false,
+        book: PAKYTAAH_BOOK,
+        quotes: {
+          start: ["Реальные шахматы лучше чувствую", "и каким хуем"],
+          capture: ["Мог мог мог", "а мне се делать", "чэвхаха"],
+          check: ["Когда мне выпадет дкд посох", "и каким хуем"],
+          win: ["я так элегатно давно не хевал", "чэвхаха"],
+          lose: ["а мне се делать", "Сука"],
+          draw: ["Мог мог мог", "Реальные шахматы лучше чувствую"]
+        }
+      }
+    };
+
+    var VAL = { p: 100, n: 315, b: 345, r: 500, q: 900, k: 20000 };
+    var CENTER = { 27: 1, 28: 1, 35: 1, 36: 1 };
+
+    var HOME_MINOR = { w: { 57: 1, 58: 1, 61: 1, 62: 1 }, b: { 1: 1, 2: 1, 5: 1, 6: 1 } };
+    var HOME_Q = { w: 59, b: 3 };
+
+    // Бонус развития лёгких фигур, рокировки и штраф за ранний выход ферзя (только для Pakytaah)
+    function devScore(st) {
+      var s = 0, i, p, col, t, sign;
+      var und = { w: 0, b: 0 }, qOff = { w: false, b: false };
+      for (i = 0; i < 64; i++) {
+        p = st.board[i];
+        if (!p) continue;
+        col = p.charAt(0); t = p.charAt(1);
+        sign = col === "w" ? 1 : -1;
+        if (t === "n" || t === "b") {
+          if (HOME_MINOR[col][i]) und[col]++; else s += sign * 22;
+        } else if (t === "q") {
+          if (i !== HOME_Q[col]) qOff[col] = true;
+        } else if (t === "k") {
+          if (col === "w" && (i === 62 || i === 58)) s += 35;
+          if (col === "b" && (i === 6 || i === 2)) s -= 35;
+        }
+      }
+      if (qOff.w && und.w >= 2) s -= 25;
+      if (qOff.b && und.b >= 2) s += 25;
+      return s;
+    }
+
+    function evalPos(st, moves, opp) {
+      if (moves.length === 0) {
+        if (isInCheck(st.board, st.turn)) return st.turn === "w" ? -99999 : 99999;
+        return 0;
+      }
+      var score = 0, wb = 0, bb = 0, i, p, col, t, v, r, adv;
+      for (i = 0; i < 64; i++) {
+        p = st.board[i];
+        if (!p) continue;
+        col = p.charAt(0); t = p.charAt(1);
+        v = VAL[t] || 0;
+        if (CENTER[i]) v += (t === "p" ? 28 : 22);
+        if (t === "b") { if (col === "w") wb++; else bb++; }
+        r = i >> 3;
+        adv = col === "w" ? (6 - r) : (r - 1);
+        if (t !== "k" && adv > 0) v += adv * (t === "p" ? 4 : 3);
+        score += (col === "w" ? v : -v);
+      }
+      if (opp.develop && st.san.length < 30) score += devScore(st);
+      if (opp.id === "aiden") {
+        if (wb >= 2) score += 45;
+        if (bb >= 2) score -= 45;
+      }
+      return score;
+    }
+
+    function minimax(st, depth, alpha, beta, isMax, opp) {
+      var moves = genMoves(st);
+      if (depth === 0 || moves.length === 0) return evalPos(st, moves, opp);
+      moves.sort(function (a, b) { return (b.cap ? 1 : 0) - (a.cap ? 1 : 0); });
+      var i, val, best;
+      if (isMax) {
+        best = -Infinity;
+        for (i = 0; i < moves.length; i++) {
+          val = minimax(moves[i].next, depth - 1, alpha, beta, false, opp);
+          if (val > best) best = val;
+          if (best > alpha) alpha = best;
+          if (beta <= alpha) break;
+        }
+        return best;
+      } else {
+        best = Infinity;
+        for (i = 0; i < moves.length; i++) {
+          val = minimax(moves[i].next, depth - 1, alpha, beta, true, opp);
+          if (val < best) best = val;
+          if (best < beta) beta = best;
+          if (beta <= alpha) break;
+        }
+        return best;
+      }
+    }
+
+    // ============ СИЛЬНЫЙ ДВИЖОК ДЛЯ AIDEN ============
+    // Итеративное углубление по времени, alpha-beta, поиск взятий, расстояние до мата,
+    // оценка эндшпиля (загон короля, проходные пешки) и штраф за повторение позиций.
+    var MATE = 100000;
+    var ENG = { deadline: 0, nodes: 0, abort: false };
+
+    function posKey(st) {
+      return st.board.join(".") + st.turn + st.castling + st.ep;
+    }
+
+    function moveOrd(m) {
+      var o = 0;
+      if (m.cap) o += 1000 + 10 * (VAL[m.cap.charAt(1)] || 0) - (VAL[m.piece.charAt(1)] || 0) / 10;
+      if (m.promo) o += 8000;
+      m.ord = o;
+    }
+
+    function sortMoves(list) {
+      var i;
+      for (i = 0; i < list.length; i++) moveOrd(list[i]);
+      list.sort(function (a, b) { return b.ord - a.ord; });
+    }
+
+    function mopup(loserK, winnerK) {
+      var lr = loserK >> 3, lc = loserK & 7, wr = winnerK >> 3, wc = winnerK & 7;
+      var centerDist = Math.max(3 - lr, lr - 4) + Math.max(3 - lc, lc - 4);
+      var dist = Math.abs(lr - wr) + Math.abs(lc - wc);
+      return centerDist * 22 + (14 - dist) * 12;
+    }
+
+    // Оценка с точки зрения белых
+    function evalAiden(st) {
+      var b = st.board, score = 0, i, p, col, t, v, r, c, adv, f, passed;
+      var wb = 0, bb = 0, wk = -1, bk = -1, matW = 0, matB = 0, npW = 0, npB = 0;
+      var wP = [], bP = [], bMin = [99, 99, 99, 99, 99, 99, 99, 99], wMax = [-1, -1, -1, -1, -1, -1, -1, -1];
+      for (i = 0; i < 64; i++) {
+        p = b[i];
+        if (!p) continue;
+        col = p.charAt(0); t = p.charAt(1);
+        if (t === "k") { if (col === "w") wk = i; else bk = i; continue; }
+        v = VAL[t];
+        r = i >> 3; c = i & 7;
+        if (col === "w") matW += v; else matB += v;
+        if (CENTER[i]) v += (t === "p" ? 28 : 22);
+        adv = col === "w" ? (6 - r) : (r - 1);
+        if (t === "p") {
+          if (adv > 0) v += adv * 4;
+          if (col === "w") { wP.push(i); if (r > wMax[c]) wMax[c] = r; }
+          else { bP.push(i); if (r < bMin[c]) bMin[c] = r; }
+        } else {
+          if (adv > 0) v += adv * 3;
+          if (col === "w") npW += VAL[t]; else npB += VAL[t];
+          if (t === "b") { if (col === "w") wb++; else bb++; }
+        }
+        score += (col === "w" ? v : -v);
+      }
+      if (wb >= 2) score += 45;
+      if (bb >= 2) score -= 45;
+
+      // проходные пешки
+      for (i = 0; i < wP.length; i++) {
+        r = wP[i] >> 3; c = wP[i] & 7; passed = true;
+        for (f = c - 1; f <= c + 1; f++) if (f >= 0 && f < 8 && bMin[f] < r) passed = false;
+        if (passed) { adv = 6 - r; score += adv * adv * 4; }
+      }
+      for (i = 0; i < bP.length; i++) {
+        r = bP[i] >> 3; c = bP[i] & 7; passed = true;
+        for (f = c - 1; f <= c + 1; f++) if (f >= 0 && f < 8 && wMax[f] > r) passed = false;
+        if (passed) { adv = r - 1; score -= adv * adv * 4; }
+      }
+
+      // добивание: загнать короля в угол и подвести свой король
+      if (wk >= 0 && bk >= 0) {
+        if (matW - matB >= 200 && npB <= 900) score += mopup(bk, wk);
+        else if (matB - matW >= 200 && npW <= 900) score -= mopup(wk, bk);
+      }
+      if (st.san.length < 30) score += Math.round(devScore(st) * 0.6);
+      return score;
+    }
+
+    function evalSTM(st) {
+      var v = evalAiden(st);
+      return st.turn === "w" ? v : -v;
+    }
+
+    function quiesce(st, alpha, beta, ply, qd) {
+      if (ENG.abort) return 0;
+      if ((++ENG.nodes & 255) === 0 && Date.now() > ENG.deadline) { ENG.abort = true; return 0; }
+      var moves = genMoves(st);
+      var inChk = isInCheck(st.board, st.turn);
+      if (moves.length === 0) return inChk ? -(MATE - ply) : 0;
+      if (st.half >= 100) return 0;
+      var stand = evalSTM(st), i, m, val, list;
+      if (!inChk) {
+        if (stand >= beta) return stand;
+        if (stand > alpha) alpha = stand;
+      }
+      if (qd <= 0) return stand;
+      list = moves;
+      if (!inChk) {
+        list = [];
+        for (i = 0; i < moves.length; i++) if (moves[i].cap || moves[i].promo) list.push(moves[i]);
+      }
+      sortMoves(list);
+      for (i = 0; i < list.length; i++) {
+        val = -quiesce(list[i].next, -beta, -alpha, ply + 1, qd - 1);
+        if (ENG.abort) return 0;
+        if (val >= beta) return val;
+        if (val > alpha) alpha = val;
+      }
+      return alpha;
+    }
+
+    function negamax(st, depth, alpha, beta, ply) {
+      if (ENG.abort) return 0;
+      if ((++ENG.nodes & 255) === 0 && Date.now() > ENG.deadline) { ENG.abort = true; return 0; }
+      var lo = -(MATE - ply), hi = MATE - ply - 1;
+      if (alpha < lo) alpha = lo;
+      if (beta > hi) beta = hi;
+      if (alpha >= beta) return alpha;
+      if (depth <= 0) return quiesce(st, alpha, beta, ply, 5);
+      var moves = genMoves(st);
+      var inChk = isInCheck(st.board, st.turn);
+      if (moves.length === 0) return inChk ? -(MATE - ply) : 0;
+      if (st.half >= 100) return 0;
+      if (inChk && ply < 18) depth++;
+      sortMoves(moves);
+      var best = -Infinity, i, val;
+      for (i = 0; i < moves.length; i++) {
+        val = -negamax(moves[i].next, depth - 1, -beta, -alpha, ply + 1);
+        if (ENG.abort) return 0;
+        if (val > best) best = val;
+        if (val > alpha) alpha = val;
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+
+    // Лучший ход: ищем всё глубже, пока не кончится время или не найден форсированный мат
+    function searchBest(st, moves, ms, hist) {
+      var list = moves.slice(), i, depth, val, m, alpha, iterBest, iterVal, best, bestVal = 0;
+      if (list.length === 1) return list[0];
+      sortMoves(list);
+      best = list[0];
+      ENG.deadline = Date.now() + ms;
+      ENG.nodes = 0;
+      ENG.abort = false;
+      for (depth = 1; depth <= 14; depth++) {
+        alpha = -MATE * 2;
+        iterBest = null;
+        iterVal = -Infinity;
+        for (i = 0; i < list.length; i++) {
+          m = list[i];
+          val = -negamax(m.next, depth - 1, -MATE * 2, -alpha, 1);
+          if (ENG.abort) break;
+          if (hist && hist[posKey(m.next)] && val < MATE - 1000 && val > -MATE + 1000) {
+            val -= (val > 100 ? 150 : 15);
+          }
+          m.sv = val;
+          if (val > iterVal) { iterVal = val; iterBest = m; }
+          if (val > alpha) alpha = val;
+        }
+        if (ENG.abort) break;
+        best = iterBest;
+        bestVal = iterVal;
+        list.sort(function (a, b) { return b.sv - a.sv; });
+        if (bestVal >= MATE - 1000 || bestVal <= -MATE + 1000) break;
+      }
+      return best || list[0];
+    }
+
+    function historyKeys() {
+      var h = {}, i;
+      for (i = 0; i < snapshots.length; i++) h[posKey(snapshots[i])] = 1;
+      h[posKey(state)] = 1;
+      return h;
+    }
+
+    var currentOppId = "aiden";
+    var state = initialState();
+    var snapshots = [];
+    var playerColor = "w";
+    var selected = -1;
+    var legalSel = [];
+    var lastMove = null;
+    var thinking = false;
+
+    function getOpp() {
+      return OPPONENTS[currentOppId] || OPPONENTS.aiden;
+    }
+
+    function applyOpponentHeader() {
+      var opp = getOpp();
+      $("oppName").textContent = opp.name;
+      $("oppElo").textContent = opp.elo;
+      $("oppTag").textContent = opp.tag;
+
+      var wrap = $("avaFallback");
+      wrap.innerHTML = opp.fallback;
+      var img = document.createElement("img");
+      img.className = "avatar";
+      img.id = "avaImg";
+      img.src = opp.avatar;
+      img.alt = opp.name;
+      img.onerror = function () { this.style.display = "none"; };
+      wrap.appendChild(img);
+
+      $("pickAiden").className = "opp-item" + (opp.id === "aiden" ? " active" : "");
+      $("pickPakytaah").className = "opp-item" + (opp.id === "pakytaah" ? " active" : "");
+    }
+
+    function setQuote(kind) {
+      var opp = getOpp();
+      var q = opp.quotes[kind];
+      var text = typeof q === "string" ? q : pick(q);
+      $("quote").textContent = text;
+      return text;
+    }
+
+    function hideResult() {
+      $("result").className = "result";
+    }
+
+    function showResult(kind, title, sub, qText) {
+      $("resTitle").className = "result-title " + kind;
+      $("resTitle").textContent = title;
+      $("resSub").textContent = sub;
+      $("resQuote").textContent = qText;
+      $("result").className = "result show";
+    }
+
+    function openPicker() {
+      applyOpponentHeader();
+      $("picker").className = "picker show";
+    }
+
+    function closePicker() {
+      $("picker").className = "picker";
+    }
+
+    function selectOpponent(id) {
+      if (thinking) return;
+      currentOppId = OPPONENTS[id] ? id : "aiden";
+      closePicker();
+      startGame(playerColor);
+    }
+
+    function syncButtons() {
+      if (playerColor === "w") {
+        $("btnW").className = "";
+        $("btnB").className = "sec";
+      } else {
+        $("btnW").className = "sec";
+        $("btnB").className = "";
+      }
+    }
+
+    function commit(m) {
+      snapshots.push({
+        board: state.board.slice(),
+        turn: state.turn,
+        castling: state.castling,
+        ep: state.ep,
+        half: state.half,
+        san: state.san.slice(),
+        lastMove: lastMove ? { from: lastMove.from, to: lastMove.to } : null
+      });
+      state = m.next;
+      lastMove = { from: m.from, to: m.to };
+      selected = -1;
+      legalSel = [];
+    }
+
+    function render() {
+      var boardEl = $("board");
+      if (!boardEl) return;
+      boardEl.innerHTML = "";
+
+      var flip = playerColor === "b";
+      var chkIdx = isInCheck(state.board, state.turn) ? findKing(state.board, state.turn) : -1;
+      var vr, vc, r, c, idx, sq, piece, col, t, tm, coordF, coordR;
+
+      for (vr = 0; vr < 8; vr++) {
+        for (vc = 0; vc < 8; vc++) {
+          r = flip ? (7 - vr) : vr;
+          c = flip ? (7 - vc) : vc;
+          idx = r * 8 + c;
+
+          sq = document.createElement("div");
+          sq.className = "sq " + (((r + c) % 2 === 0) ? "light" : "dark");
+          if (selected === idx) sq.className += " sel";
+          if (lastMove && (lastMove.from === idx || lastMove.to === idx)) sq.className += " last";
+          if (chkIdx === idx) sq.className += " chk";
+          sq.style.left = (vc * 12.5) + "%";
+          sq.style.top = (vr * 12.5) + "%";
+
+          if (vr === 7) {
+            coordF = document.createElement("span");
+            coordF.className = "coord f";
+            coordF.textContent = FILES.charAt(c);
+            sq.appendChild(coordF);
+          }
+          if (vc === 0) {
+            coordR = document.createElement("span");
+            coordR.className = "coord rk";
+            coordR.textContent = String(8 - r);
+            sq.appendChild(coordR);
+          }
+
+          piece = state.board[idx];
+          if (piece) {
+            col = piece.charAt(0);
+            t = piece.charAt(1);
+            sq.appendChild(getPieceNode(col, t));
+          }
+
+          tm = null;
+          for (var i = 0; i < legalSel.length; i++) {
+            if (legalSel[i].to === idx) { tm = legalSel[i]; break; }
+          }
+          if (tm) {
+            sq.className += (piece || tm.epCap >= 0) ? " cap" : " dot";
+          }
+
+          (function (targetIdx) {
+            sq.onclick = function () { onSquare(targetIdx); };
+          })(idx);
+
+          boardEl.appendChild(sq);
+        }
+      }
+    }
+
+    function updateStatus() {
+      var opp = getOpp();
+      var moves = genMoves(state);
+      var chk = isInCheck(state.board, state.turn);
+      if (moves.length === 0) {
+        if (chk) {
+          var botWon = state.turn === playerColor;
+          $("status").textContent = botWon ? ("Мат! " + opp.name + " победил") : "Мат! Ты победил!";
+          var qW = setQuote(botWon ? "win" : "lose");
+          showResult(
+            botWon ? "loss" : "win",
+            botWon ? "Вы проиграли" : "Вы выиграли",
+            botWon ? ("Постановка мата от " + opp.name) : "Король соперника под матом",
+            qW
+          );
+        } else {
+          $("status").textContent = "Ничья (пат)";
+          var qD = setQuote("draw");
+          showResult("draw", "Ничья", "Легальных ходов не осталось", qD);
+        }
+        return false;
+      }
+      if (state.half >= 100) {
+        $("status").textContent = "Ничья (правило 50 ходов)";
+        var q50 = setQuote("draw");
+        showResult("draw", "Ничья", "50 ходов без взятий и ходов пешками", q50);
+        return false;
+      }
+      hideResult();
+      if (state.turn === playerColor) {
+        $("status").textContent = chk
+          ? "Тебе шах! Твой ход"
+          : ("Твой ход (" + (playerColor === "w" ? "Белые" : "Чёрные") + ")");
+      } else {
+        $("status").textContent = thinking ? (opp.name + " думает...") : ("Ход " + opp.name + "...");
+      }
+      return true;
+    }
+
+    function botMove() {
+      var moves = genMoves(state);
+      if (moves.length === 0) return;
+      thinking = true;
+      updateStatus();
+
+      var opp = getOpp();
+      setTimeout(function () {
+        var key = state.san.join(",");
+        var chosen = null;
+        var i, cand, pickTag, isMax, bestVal, val, jitter;
+
+        if (opp.book && opp.book[key]) {
+          cand = opp.book[key];
+          pickTag = pick(cand);
+          for (i = 0; i < moves.length; i++) {
+            var sArr = moves[i].next.san;
+            if (sArr[sArr.length - 1] === pickTag) { chosen = moves[i]; break; }
+          }
+        }
+        if (!chosen && opp.engine === "max") {
+          chosen = searchBest(state, moves, opp.thinkMs || 1500, historyKeys());
+        }
+        if (!chosen) {
+          var br = opp.blunderRate;
+          if (opp.openBlunderMul && state.san.length < 16) br = br * opp.openBlunderMul;
+          var nz = opp.noise;
+          if (opp.develop && state.san.length < 16) nz = nz * 0.7;
+          if (br > 0 && Math.random() < br) {
+            chosen = pick(moves);
+          } else {
+            isMax = state.turn === "w";
+            bestVal = isMax ? -Infinity : Infinity;
+            for (i = 0; i < moves.length; i++) {
+              val = minimax(moves[i].next, opp.depth, -Infinity, Infinity, !isMax, opp);
+              if (nz > 0) {
+                jitter = (Math.random() * 2 - 1) * nz;
+                val += isMax ? jitter : -jitter;
+              }
+              if ((isMax && val > bestVal) || (!isMax && val < bestVal)) {
+                bestVal = val;
+                chosen = moves[i];
+              }
+            }
+          }
+        }
+        if (chosen) {
+          commit(chosen);
+          if (isInCheck(state.board, state.turn)) setQuote("check");
+          else if (chosen.cap || chosen.epCap >= 0) setQuote("capture");
+        }
+        thinking = false;
+        render();
+        updateStatus();
+      }, 220);
+    }
+
+    function onSquare(idx) {
+      if (thinking || state.turn !== playerColor) return;
+      var moves = genMoves(state);
+      if (moves.length === 0) return;
+
+      var move = null, i;
+      for (i = 0; i < legalSel.length; i++) {
+        if (legalSel[i].to === idx) { move = legalSel[i]; break; }
+      }
+      if (move) {
+        commit(move);
+        render();
+        if (updateStatus() && state.turn !== playerColor) botMove();
+        return;
+      }
+
+      var piece = state.board[idx];
+      if (piece && piece.charAt(0) === playerColor) {
+        selected = idx;
+        legalSel = [];
+        for (i = 0; i < moves.length; i++) {
+          if (moves[i].from === idx) legalSel.push(moves[i]);
+        }
+      } else {
+        selected = -1;
+        legalSel = [];
+      }
+      render();
+    }
+
+    function startGame(col) {
+      if (thinking) return;
+      state = initialState();
+      snapshots = [];
+      playerColor = col;
+      selected = -1;
+      legalSel = [];
+      lastMove = null;
+      hideResult();
+      syncButtons();
+      applyOpponentHeader();
+      setQuote("start");
+      render();
+      updateStatus();
+      if (playerColor === "b") botMove();
+    }
+
+    function undoMove() {
+      if (thinking || snapshots.length === 0) return;
+      var steps = (state.turn === playerColor) ? 2 : 1;
+      var snap;
+      while (steps > 0 && snapshots.length > 0) {
+        snap = snapshots.pop();
+        state = {
+          board: snap.board,
+          turn: snap.turn,
+          castling: snap.castling,
+          ep: snap.ep,
+          half: snap.half,
+          san: snap.san
+        };
+        lastMove = snap.lastMove;
+        steps--;
+      }
+      selected = -1;
+      legalSel = [];
+      hideResult();
+      render();
+      updateStatus();
+    }
+
+    $("btnOpp").onclick = function () { openPicker(); };
+    $("pickAiden").onclick = function () { selectOpponent("aiden"); };
+    $("pickPakytaah").onclick = function () { selectOpponent("pakytaah"); };
+    $("btnClosePicker").onclick = function () { closePicker(); };
+    $("btnW").onclick = function () { startGame("w"); };
+    $("btnB").onclick = function () { startGame("b"); };
+    $("btnUndo").onclick = function () { undoMove(); };
+    $("btnRestart").onclick = function () { startGame(playerColor); };
+    $("btnView").onclick = function () { hideResult(); };
+
+    applyOpponentHeader();
+    syncButtons();
+    render();
+    updateStatus();
+    window.__booted = true;
+  </script>
+</body>
+</html>
