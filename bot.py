@@ -1,6 +1,6 @@
 import asyncio
 import os
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher
@@ -39,9 +39,7 @@ async def send_and_pin(bot: Bot, text: str) -> None:
 async def hell_season_job(bot: Bot) -> None:
     await send_and_pin(
         bot,
-        "🔥 <b>Начинается новый сезон ада!</b>\n"
-        "Время: 19:55 (Asia/Almaty)\n"
-        "@all всем общий сбор!",
+        "🔥 <b>Начинается новый сезон ада!</b>",
     )
 
 
@@ -49,40 +47,50 @@ async def season_5d_job(bot: Bot) -> None:
     await send_and_pin(
         bot,
         "⚔️ <b>Новый Сезон!</b>\n"
-        "Цикл каждые 5 дней • 19:55 (Asia/Almaty)\n"
-        "@all заходим и проверяем прогресс!",
+        "Заходите, бейте волны!",
     )
 
 
 async def colonies_10d_job(bot: Bot) -> None:
     await send_and_pin(
         bot,
-        "🏰 <b>Новый Сезон, Новые Сезонные Колонии!</b>\n"
-        "Цикл каждые 10 дней • 19:55 (Asia/Almaty)\n"
-        "@all всем внимание!",
+        "🏰 <b>Новый Сезон, Новые Сезонные Колонии!</b>",
     )
+
+
+async def wait_until_exact_time(target_hour: int, target_minute: int) -> None:
+    now = datetime.now(TZ)
+    target = datetime.combine(now.date(), time(target_hour, target_minute, 0), tzinfo=TZ)
+    delay = (target - now).total_seconds()
+    # Ждём, если скрипт запустился раньше 19:55 (но не более 40 минут, чтобы не зависнуть при ручном тесте днём)
+    if 0 < delay <= 2400:
+        print(f"Ожидание точного времени 19:55 ({delay:.1f} сек)...")
+        await asyncio.sleep(delay)
 
 
 async def run_once_for_today(bot: Bot) -> None:
     today = datetime.now(TZ).date()
-    ran_any = False
+    jobs_to_run = []
 
     if today.weekday() == 6:
-        await hell_season_job(bot)
-        ran_any = True
+        jobs_to_run.append(hell_season_job)
 
     diff_5d = (today - ANCHOR_5D).days
     if diff_5d >= 0 and diff_5d % 5 == 0:
-        await season_5d_job(bot)
-        ran_any = True
+        jobs_to_run.append(season_5d_job)
 
     diff_10d = (today - ANCHOR_10D).days
     if diff_10d >= 0 and diff_10d % 10 == 0:
-        await colonies_10d_job(bot)
-        ran_any = True
+        jobs_to_run.append(colonies_10d_job)
 
-    if not ran_any:
+    if not jobs_to_run:
         print(f"[{today}] Сегодня нет запланированных уведомлений.")
+        return
+
+    await wait_until_exact_time(19, 55)
+
+    for job in jobs_to_run:
+        await job(bot)
 
 
 async def main() -> None:
