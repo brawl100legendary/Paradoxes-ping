@@ -12,8 +12,10 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-CHAT_ID = -1003516894963
-THREAD_ID = 5
+TARGETS = [
+    (-1003516894963, 5),
+    (-1003153173092, 95250),
+]
 TZ = ZoneInfo("Asia/Almaty")
 
 ANCHOR_5D = date(2026, 12, 11)
@@ -21,19 +23,23 @@ ANCHOR_10D = date(2026, 12, 16)
 
 
 async def send_and_pin(bot: Bot, text: str) -> None:
-    msg = await bot.send_message(
-        chat_id=CHAT_ID,
-        message_thread_id=THREAD_ID,
-        text=text,
-    )
-    try:
-        await bot.pin_chat_message(
-            chat_id=CHAT_ID,
-            message_id=msg.message_id,
-            disable_notification=False,
-        )
-    except TelegramBadRequest as err:
-        print(f"[WARN] Не удалось закрепить сообщение: {err}")
+    for chat_id, thread_id in TARGETS:
+        try:
+            msg = await bot.send_message(
+                chat_id=chat_id,
+                message_thread_id=thread_id,
+                text=text,
+            )
+            try:
+                await bot.pin_chat_message(
+                    chat_id=chat_id,
+                    message_id=msg.message_id,
+                    disable_notification=False,
+                )
+            except TelegramBadRequest as err:
+                print(f"[WARN] Не удалось закрепить в {chat_id}/{thread_id}: {err}")
+        except Exception as err:
+            print(f"[ERROR] Не удалось отправить в {chat_id}/{thread_id}: {err}")
 
 
 async def hell_season_job(bot: Bot) -> None:
@@ -64,13 +70,6 @@ async def wait_until_exact_time(target_hour: int, target_minute: int) -> None:
     delay = (target - now).total_seconds()
     # Ждём до 19:55:00 (до 60 минут запаса, чтобы при раннем запуске не ушло раньше, а при ручном тесте днём не висло)
     if 0 < delay <= 3600:
-        print(f"Ожидание точного времени 19:55 ({delay:.1f} сек)...")
-        await asyncio.sleep(delay)
-    now = datetime.now(TZ)
-    target = datetime.combine(now.date(), time(target_hour, target_minute, 0), tzinfo=TZ)
-    delay = (target - now).total_seconds()
-    # Ждём, если скрипт запустился раньше 19:55 (но не более 40 минут, чтобы не зависнуть при ручном тесте днём)
-    if 0 < delay <= 2400:
         print(f"Ожидание точного времени 19:55 ({delay:.1f} сек)...")
         await asyncio.sleep(delay)
 
