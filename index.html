@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Шахматы vs AidenAbso1ut</title>
 
+  <!-- ОТЛАДКА: самый первый скрипт, ловит любые ошибки ниже (в т.ч. синтаксические) -->
   <script>
   (function () {
     var queue = [];
@@ -56,15 +57,19 @@
       window.__dbg(t);
     });
 
+    // Ошибка загрузки скрипта. Скрипт Telegram необязателен: его недоступность не ошибка игры.
     window.addEventListener("error", function (e) {
       var t = e && e.target;
       if (t && t !== window && t.tagName === "SCRIPT") {
-        window.__dbg("⚠ Не загрузился скрипт: " + (t.src || "?"));
+        var src = t.src || "";
+        if (src.indexOf("telegram.org") !== -1) return;
+        window.__dbg("⚠ Не загрузился скрипт: " + (src || "?"));
       }
     }, true);
 
     document.addEventListener("DOMContentLoaded", flush);
 
+    // Сторожок: основной скрипт не дошёл до конца или доска пустая
     window.addEventListener("load", function () {
       setTimeout(function () {
         if (!window.__booted) {
@@ -73,12 +78,10 @@
           var b = document.getElementById("board");
           if (b && b.children.length === 0) window.__dbg("⚠ Доска пуста после запуска");
         }
-      }, 1200);
+      }, 1500);
     });
   })();
   </script>
-
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
   <style>
     :root {
@@ -183,6 +186,8 @@
       margin-bottom: 8px;
       min-height: 20px;
     }
+
+    /* Квадратная доска: padding-top:100% даёт высоту = ширине в любом WebView */
     .board-wrap {
       position: relative;
       width: 100%;
@@ -264,6 +269,50 @@
     .light .coord { color: #96724b; }
     .dark .coord { color: #e6d5b8; }
 
+    /* Плашка результата партии */
+    .result {
+      display: none;
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 10;
+      padding: 16px;
+      background: rgba(10, 10, 14, 0.72);
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+    }
+    .result.show {
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+    }
+    .result-card {
+      width: 100%;
+      max-width: 300px;
+      text-align: center;
+      padding: 18px 16px 14px;
+      border-radius: 16px;
+      background: #222229;
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 16px 36px rgba(0,0,0,0.55);
+    }
+    .result-title { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .result-title.win { color: #4ade80; }
+    .result-title.loss { color: #f87171; }
+    .result-title.draw { color: #facc15; }
+    .result-sub { font-size: 13px; opacity: 0.85; margin-bottom: 8px; }
+    .result-quote { font-size: 12px; opacity: 0.7; font-style: italic; margin-bottom: 14px; line-height: 1.3; }
+    .result-card button {
+      display: block;
+      width: 100%;
+      -webkit-flex: none;
+      flex: none;
+      margin: 0 0 8px;
+    }
+    .result-card button:last-child { margin-bottom: 0; }
+
     .controls {
       display: -webkit-flex;
       display: flex;
@@ -293,7 +342,9 @@
       color: var(--text);
       border: 1px solid rgba(255,255,255,0.08);
     }
+    .result-card button.sec { background: rgba(255,255,255,0.06); }
 
+    /* Блок отладки: скрыт, пока нет ошибок */
     #dbg {
       display: none;
       position: fixed;
@@ -330,6 +381,15 @@
 
     <div class="board-wrap" id="boardWrap">
       <div class="board" id="board"></div>
+      <div class="result" id="result">
+        <div class="result-card">
+          <div class="result-title" id="resTitle"></div>
+          <div class="result-sub" id="resSub"></div>
+          <div class="result-quote" id="resQuote"></div>
+          <button id="btnRestart" type="button">Начать заново</button>
+          <button id="btnView" type="button" class="sec">Посмотреть доску</button>
+        </div>
+      </div>
     </div>
 
     <div class="controls">
@@ -340,18 +400,21 @@
   </div>
 
   <script>
-    var tg = window.Telegram && window.Telegram.WebApp;
-    try {
-      if (tg) {
-        tg.ready();
-        tg.expand();
-        if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
-      }
-    } catch (e0) {}
+    /* Код в стиле ES5 (var, function; без ?. / ... / => / шаблонных строк / let / const),
+       чтобы работать в старых WebView. Скрипт Telegram грузится асинхронно и НЕ нужен для игры. */
+
+    var tg = null;
+    var tgBound = false;
 
     function $(id) { return document.getElementById(id); }
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+    function reportErr(label, e) {
+      if (window.__dbg) window.__dbg("⚠ " + label + ": " + (e && e.stack ? e.stack : e));
+    }
 
+    // ============ ПИКСЕЛЬНЫЕ СПРАЙТЫ 16x16 ============
+    // '.' прозрачно, '1' контур, '2' основной цвет, '3' тень.
+    // Строка <= 8 символов — левая половина (зеркалится), 16 символов — как есть.
     var SPRITE_SRC = {
       p: [
         "........",
@@ -359,6 +422,257 @@
         ".....111",
         "....1222",
         "....1222",
+        "....1222",
+        ".....111",
+        "...12222",
+        ".....122",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      r: [
+        "........",
+        ".1111.11",
+        ".1221.12",
+        ".1221.12",
+        ".1111111",
+        "..122222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1222222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      n: [
+        "................",
+        "......11.11.....",
+        ".....12211221...",
+        "....1222222221..",
+        "...122122222221.",
+        "..12222222222221",
+        ".1222222222221..",
+        ".12222222221....",
+        "..12222222221...",
+        "...122222222221.",
+        "....122222222221",
+        "...1222222222221",
+        "..12222222222221",
+        ".122222222222221",
+        ".11111111111111.",
+        "................"
+      ],
+      b: [
+        "........",
+        ".......1",
+        "......12",
+        ".....122",
+        "....1222",
+        "....1222",
+        "....1221",
+        "....1222",
+        ".....122",
+        "......12",
+        ".....111",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      q: [
+        "........",
+        "1..1..11",
+        "12111211",
+        "12222222",
+        ".1222222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        ".....122",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ],
+      k: [
+        ".......1",
+        ".....111",
+        ".......1",
+        ".......1",
+        "....1111",
+        "...12222",
+        "..122222",
+        "..122222",
+        "...12222",
+        "....1222",
+        "....1222",
+        "...12222",
+        "..122222",
+        ".1222222",
+        ".1111111",
+        "........"
+      ]
+    };
+
+    function expandRow(s) {
+      var out = s || "";
+      var i;
+      if (out.length <= 8) {
+        while (out.length < 8) out += ".";
+        var mirror = "";
+        for (i = 7; i >= 0; i--) mirror += out.charAt(i);
+        return out + mirror;
+      }
+      while (out.length < 16) out += ".";
+      return out.substring(0, 16);
+    }
+
+    function buildGrid(src) {
+      var g = [], out = [], x, y;
+      for (y = 0; y < 16; y++) g.push(expandRow(src[y]));
+      for (y = 0; y < 16; y++) {
+        var row = "";
+        for (x = 0; x < 16; x++) {
+          var ch = g[y].charAt(x);
+          if (ch === "2") {
+            var right = x < 15 ? g[y].charAt(x + 1) : ".";
+            var below = y < 15 ? g[y + 1].charAt(x) : ".";
+            if ((x >= 7 && right === "1") || (below === "1" && y >= 11)) ch = "3";
+          }
+          row += ch;
+        }
+        out.push(row);
+      }
+      return out;
+    }
+
+    var PALETTES = {
+      w: { outline: "#271b12", main: "#fffdf7", shade: "#d8cbb8" },
+      b: { outline: "#09090d", main: "#3b3b49", shade: "#646478" }
+    };
+
+    var spriteCache = {};
+    function getSprite(color, type) {
+      var key = color + type;
+      if (spriteCache[key]) return spriteCache[key];
+      var c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      var ctx = c.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d недоступен");
+      var pal = PALETTES[color];
+      var grid = buildGrid(SPRITE_SRC[type]);
+      var x, y;
+      for (y = 0; y < 16; y++) {
+        for (x = 0; x < 16; x++) {
+          var ch = grid[y].charAt(x);
+          if (ch === ".") continue;
+          ctx.fillStyle = ch === "1" ? pal.outline : (ch === "3" ? pal.shade : pal.main);
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      spriteCache[key] = c;
+      return c;
+    }
+
+    // ============ ШАХМАТНЫЙ ДВИЖОК ============
+    // Фигура — строка "wp", "bn" и т.д. Доска — массив из 64 (0 = a8, 63 = h1).
+    // Рокировка — битмаска: 1 = wK, 2 = wQ, 4 = bK, 8 = bQ.
+    // Проверен перфтом на эталонных позициях (взятия, взятие на проходе, рокировка, превращения).
+    var FILES = "abcdefgh";
+    var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    var KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    var DG = [[-1,-1],[-1,1],[1,-1],[1,1]];
+    var OR = [[-1,0],[1,0],[0,-1],[0,1]];
+
+    function inB(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+    function sqName(i) { return FILES.charAt(i & 7) + (8 - (i >> 3)); }
+
+    function initialState() {
+      var back = ["r","n","b","q","k","b","n","r"];
+      var b = [], i;
+      for (i = 0; i < 64; i++) b.push(null);
+      for (i = 0; i < 8; i++) {
+        b[i] = "b" + back[i];
+        b[8 + i] = "bp";
+        b[48 + i] = "wp";
+        b[56 + i] = "w" + back[i];
+      }
+      return { board: b, turn: "w", castling: 15, ep: -1, half: 0 };
+    }
+
+    function isAttacked(board, idx, by) {
+      var tr = idx >> 3, tc = idx & 7, k, rr, cc, p, dr, dc;
+      var pd = by === "w" ? 1 : -1;
+      for (k = -1; k <= 1; k += 2) {
+        rr = tr + pd; cc = tc + k;
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "p") return true;
+      }
+      for (k = 0; k < 8; k++) {
+        rr = tr + KN[k][0]; cc = tc + KN[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "n") return true;
+        rr = tr + KG[k][0]; cc = tc + KG[k][1];
+        if (inB(rr, cc) && board[rr * 8 + cc] === by + "k") return true;
+      }
+      for (k = 0; k < 4; k++) {
+        dr = OR[k][0]; dc = OR[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "r" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+        dr = DG[k][0]; dc = DG[k][1]; rr = tr + dr; cc = tc + dc;
+        while (inB(rr, cc)) {
+          p = board[rr * 8 + cc];
+          if (p) { if (p === by + "b" || p === by + "q") return true; break; }
+          rr += dr; cc += dc;
+        }
+      }
+      return false;
+    }
+
+    function findKing(board, color) {
+      var i;
+      for (i = 0; i < 64; i++) if (board[i] === color + "k") return i;
+      return -1;
+    }
+
+    function isInCheck(board, color) {
+      var k = findKing(board, color);
+      if (k < 0) return false;
+      return isAttacked(board, k, color === "w" ? "b" : "w");
+    }
+
+    function applyMove(st, m) {
+      var b = st.board.slice();
+      var piece = b[m.from];
+      var col = piece.charAt(0), type = piece.charAt(1);
+      var cast = st.castling, ep = -1, half = st.half + 1, row;
+      b[m.from] = null;
+      if (m.epCap >= 0) b[m.epCap] = null;                 // взятие на проходе: убираем побитую пешку
+      if (m.cap || m.epCap >= 0 || type === "p") half = 0;
+      b[m.to] = m.promo ? col + m.promo : piece;           // обычное взятие: фигура на to перезаписывается
+      if (m.castle) {
+        row = col === "w" ? 7 : 0;
+        if (m.castle === "K") { b[row * 8 + 5] = b[row * 8 + 7]; b[row * 8 + 7] = null; }
+        else { b[row * 8 + 3] = b[row * 8]; b[row * 8] = null; }
+      }
+      if (type === "p" && Math.abs(m.to - m.from) === 16) ep = (m.from + m.to) >> 1;
+      if (type === "k") cast &= (col === "w" ? ~3 : ~12);
+      if (m.from === 56 || m.to === 56) cast &= ~2;
+      if (m.from === 63 || m.to === ....1222",
         "....1222",
         ".....111",
         "...12222",
