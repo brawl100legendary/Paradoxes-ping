@@ -62,6 +62,13 @@ async def wait_until_exact_time(target_hour: int, target_minute: int) -> None:
     now = datetime.now(TZ)
     target = datetime.combine(now.date(), time(target_hour, target_minute, 0), tzinfo=TZ)
     delay = (target - now).total_seconds()
+    # Ждём до 19:55:00 (до 60 минут запаса, чтобы при раннем запуске не ушло раньше, а при ручном тесте днём не висло)
+    if 0 < delay <= 3600:
+        print(f"Ожидание точного времени 19:55 ({delay:.1f} сек)...")
+        await asyncio.sleep(delay)
+    now = datetime.now(TZ)
+    target = datetime.combine(now.date(), time(target_hour, target_minute, 0), tzinfo=TZ)
+    delay = (target - now).total_seconds()
     # Ждём, если скрипт запустился раньше 19:55 (но не более 40 минут, чтобы не зависнуть при ручном тесте днём)
     if 0 < delay <= 2400:
         print(f"Ожидание точного времени 19:55 ({delay:.1f} сек)...")
