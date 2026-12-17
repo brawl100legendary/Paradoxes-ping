@@ -21,6 +21,47 @@ TZ = ZoneInfo("Asia/Almaty")
 ANCHOR_5D = date(2026, 12, 11)
 ANCHOR_10D = date(2026, 12, 16)
 
+HELL_SEASON_TEXT = (
+    "🔥 <b>Начинается новый сезон ада!</b>\n"
+    "<b>Поскорей бейте и получайте красные кристалы</b>"
+)
+
+SEASON_5D_TEXT = (
+    "⚔️ <b>Новый Сезон!</b>\n"
+    "<b>Собирайте сундуки и начинайте бить волны</b>"
+)
+
+COLONIES_10D_TEXT = (
+    "🏰 <b>Новый Сезон, Новые Сезонные Колонии!</b>\n"
+    "<b>Поскорее начинайте бить колонки и бить волны</b>"
+)
+
+
+def is_hell_day(d: date) -> bool:
+    return d.weekday() == 6
+
+
+def is_5d_day(d: date) -> bool:
+    diff = (d - ANCHOR_5D).days
+    return diff >= 0 and diff % 5 == 0
+
+
+def is_10d_day(d: date) -> bool:
+    diff = (d - ANCHOR_10D).days
+    return diff >= 0 and diff % 10 == 0
+
+
+def build_season_message(d: date) -> str | None:
+    has_5d = is_5d_day(d)
+    has_10d = is_10d_day(d)
+
+    if has_10d:
+        # Каждые 10 дней объединяем в одно сообщение, не сбивая 5-дневный цикл
+        return f"{SEASON_5D_TEXT}\n\n{COLONIES_10D_TEXT}"
+    if has_5d:
+        return SEASON_5D_TEXT
+    return None
+
 
 async def send_and_pin(bot: Bot, text: str) -> None:
     for chat_id, thread_id in TARGETS:
@@ -43,25 +84,14 @@ async def send_and_pin(bot: Bot, text: str) -> None:
 
 
 async def hell_season_job(bot: Bot) -> None:
-    await send_and_pin(
-        bot,
-        "🔥 <b>Начинается новый сезон ада!</b>",
-    )
+    await send_and_pin(bot, HELL_SEASON_TEXT)
 
 
-async def season_5d_job(bot: Bot) -> None:
-    await send_and_pin(
-        bot,
-        "⚔️ <b>Новый Сезон!</b>\n"
-        "Заходите, бейте волны!",
-    )
-
-
-async def colonies_10d_job(bot: Bot) -> None:
-    await send_and_pin(
-        bot,
-        "🏰 <b>Новый Сезон, Новые Сезонные Колонии!</b>",
-    )
+async def scheduled_season_job(bot: Bot) -> None:
+    today = datetime.now(TZ).date()
+    text = build_season_message(today)
+    if text:
+        await send_and_pin(bot, text)
 
 
 async def wait_until_exact_time(target_hour: int, target_minute: int) -> None:
@@ -76,27 +106,23 @@ async def wait_until_exact_time(target_hour: int, target_minute: int) -> None:
 
 async def run_once_for_today(bot: Bot) -> None:
     today = datetime.now(TZ).date()
-    jobs_to_run = []
+    messages_to_send: list[str] = []
 
-    if today.weekday() == 6:
-        jobs_to_run.append(hell_season_job)
+    if is_hell_day(today):
+        messages_to_send.append(HELL_SEASON_TEXT)
 
-    diff_5d = (today - ANCHOR_5D).days
-    if diff_5d >= 0 and diff_5d % 5 == 0:
-        jobs_to_run.append(season_5d_job)
+    season_msg = build_season_message(today)
+    if season_msg:
+        messages_to_send.append(season_msg)
 
-    diff_10d = (today - ANCHOR_10D).days
-    if diff_10d >= 0 and diff_10d % 10 == 0:
-        jobs_to_run.append(colonies_10d_job)
-
-    if not jobs_to_run:
+    if not messages_to_send:
         print(f"[{today}] Сегодня нет запланированных уведомлений.")
         return
 
     await wait_until_exact_time(19, 55)
 
-    for job in jobs_to_run:
-        await job(bot)
+    for text in messages_to_send:
+        await send_and_pin(bot, text)
 
 
 async def main() -> None:
@@ -121,25 +147,14 @@ async def main() -> None:
             replace_existing=True,
         )
         scheduler.add_job(
-            season_5d_job,
+            scheduled_season_job,
             trigger=IntervalTrigger(
                 days=5,
                 start_date=datetime(2026, 12, 11, 19, 55, tzinfo=TZ),
                 timezone=TZ,
             ),
             args=[bot],
-            id="season_5d_infinite",
-            replace_existing=True,
-        )
-        scheduler.add_job(
-            colonies_10d_job,
-            trigger=IntervalTrigger(
-                days=10,
-                start_date=datetime(2026, 12, 16, 19, 55, tzinfo=TZ),
-                timezone=TZ,
-            ),
-            args=[bot],
-            id="colonies_10d_infinite",
+            id="season_5d_and_10d_unified",
             replace_existing=True,
         )
         scheduler.start()
